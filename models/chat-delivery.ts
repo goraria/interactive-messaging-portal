@@ -1,7 +1,8 @@
 import "server-only"
 import { randomUUID } from "node:crypto"
-import { sql } from "drizzle-orm"
-import { rawChatRows, rawCheckConversationAccess, rawRequireChatManager } from "@/models/index"
+import { and, asc, desc, eq, gte, isNull, lt, lte, ne, notExists, or, sql } from "drizzle-orm"
+import { rawChatRows, rawChatFields, rawCheckConversationAccess, rawRequireChatManager } from "@/models/index"
+import { chatDeliveriesTable as deliveries, chatEventsTable as events, conversationMembersTable as members, messagesTable as messages, chatBlocksTable as blocks, userTable as users } from "@/database/schema"
 import { getDatabase } from "@/database"
 import { rawChatPlatformRequest } from "@/services/chat-platform"
 import { rawPublishConversationEvent } from "@/services/realtime"
@@ -20,10 +21,38 @@ interface Delivery extends Record<string, unknown> {
   created_at: Date;
   sequence: string;
 }
+
+export function rawMarkRealtimeChatDelivered(eventId: string, lease: string) {
+  return getDatabase().update(deliveries).set({ deliveredAt: sql`clock_timestamp()`, leaseToken: null, leaseUntil: null, lastError: null })
+    .where(and(eq(deliveries.eventId, eventId), eq(deliveries.destination, "realtime"), eq(deliveries.leaseToken, lease))).returning({ event_id: deliveries.eventId });
+}
+
+function deliveryErrorCode(error: unknown) {
+  if (error instanceof Error && "code" in error) {
+    switch (error.code) {
+      case "backend_grant_rejected":
+      case "platform_request_failed": {
+        const status = "upstreamStatus" in error ? error.upstreamStatus : undefined;
+        const upstreamCode = "upstreamCode" in error ? error.upstreamCode : undefined;
+        return typeof status === "number" && Number.isInteger(status) &&
+          status >= 300 && status <= 599
+          ? [error.code, status, upstreamCode].filter(Boolean).join("_")
+          : error.code;
+      }
+      case "backend_grant_transport_failed":
+      case "backend_grant_unavailable":
+      case "platform_transport_failed":
+      case "platform_not_configured":
+      case "invalid_platform_origin":
+        return error.code;
+    }
+  }
+  return "upstream_unavailable";
+}
+
 export async function rawNextChatDeliveryDelay(): Promise<number | null> {
-  const [row] = await rawChatRows<{ delay: number | null }>(sql`SELECT
-    EXTRACT(EPOCH FROM (MIN(GREATEST(available_at, COALESCE(lease_until, available_at))) - clock_timestamp())) * 1000 AS delay
-    FROM chat_delivery WHERE delivered_at IS NULL AND attempts < 20`);
+  const [row] = await getDatabase().select({ delay: sql<number | null>`extract(epoch from (min(greatest(${deliveries.availableAt},coalesce(${deliveries.leaseUntil},${deliveries.availableAt})))-clock_timestamp()))*1000` })
+    .from(deliveries).where(and(isNull(deliveries.deliveredAt), lt(deliveries.attempts, 20)));
   return row?.delay == null ? null : Math.max(0, Number(row.delay));
 }
 export async function rawDispatchChatEvents(
@@ -31,11 +60,27 @@ export async function rawDispatchChatEvents(
   destination?: "realtime",
 ) {
   const lease = randomUUID();
-  const jobs = await rawChatRows<Delivery>(
-    sql`WITH selected AS (SELECT d.event_id,d.destination FROM chat_delivery d JOIN chat_event e ON e.id=d.event_id WHERE d.delivered_at IS NULL AND d.attempts<20 AND d.available_at<=clock_timestamp() AND (d.lease_until IS NULL OR d.lease_until<=clock_timestamp()) ${onlyEventId ? sql`AND e.id=${onlyEventId}::uuid` : sql``} ${destination ? sql`AND d.destination=${destination}` : sql``} ORDER BY e.sequence,d.destination LIMIT 12 FOR UPDATE OF d SKIP LOCKED), leased AS (UPDATE chat_delivery d SET lease_token=${lease}::uuid,lease_until=clock_timestamp()+interval '180 seconds',attempts=d.attempts+1 FROM selected s WHERE d.event_id=s.event_id AND d.destination=s.destination RETURNING d.*) SELECT d.*,e.id,e.conversation_id,e.actor_id,e.entity_id,e.type,e.created_at,e.sequence::text FROM leased d JOIN chat_event e ON e.id=d.event_id`,
+  const db = getDatabase();
+  const selected = db.$with("selected_deliveries").as(
+    db.select({ eventId: deliveries.eventId, destination: deliveries.destination })
+      .from(deliveries).innerJoin(events, eq(events.id, deliveries.eventId)).where(and(
+        isNull(deliveries.deliveredAt), lt(deliveries.attempts, 20), lte(deliveries.availableAt, sql`clock_timestamp()`),
+        or(isNull(deliveries.leaseUntil), lte(deliveries.leaseUntil, sql`clock_timestamp()`)),
+        onlyEventId ? eq(events.id, onlyEventId) : undefined, destination ? eq(deliveries.destination, destination) : undefined,
+      )).orderBy(asc(events.sequence), asc(deliveries.destination)).limit(12).for("update", { of: deliveries, skipLocked: true }),
   );
+  const leased = db.$with("leased_deliveries").as(
+    db.update(deliveries).set({ leaseToken: lease, leaseUntil: sql`clock_timestamp()+interval '180 seconds'`, attempts: sql`${deliveries.attempts}+1` })
+      .from(selected).where(and(eq(deliveries.eventId, selected.eventId), eq(deliveries.destination, selected.destination)))
+      .returning({ eventId: deliveries.eventId, destination: deliveries.destination, attempts: deliveries.attempts }),
+  );
+  const jobs = await rawChatRows<Delivery>(db.with(selected, leased).select({
+    event_id: leased.eventId, destination: leased.destination, attempts: leased.attempts,
+    ...rawChatFields(events), sequence: sql<string>`${events.sequence}::text`,
+  }).from(leased).innerJoin(events, eq(events.id, leased.eventId)));
   let delivered = 0,
     failed = 0;
+  const failures: Record<string, number> = {};
   await Promise.all(
     jobs.map(async (job) => {
       try {
@@ -45,7 +90,13 @@ export async function rawDispatchChatEvents(
           return;
         } else if (job.destination === "notification") {
           const recipients = await rawChatRows(
-            sql`SELECT u.external_user_id,u.name,u.email FROM conversation_member m JOIN "user" u ON u.id=m.user_id JOIN message msg ON msg.id=${job.entity_id}::uuid WHERE m.conversation_id=${job.conversation_id}::uuid AND m.user_id<>${job.actor_id}::uuid AND m.left_at IS NULL AND (m.muted_until IS NULL OR m.muted_until<now()) AND msg.deleted_at IS NULL AND msg.created_at>=m.joined_at AND NOT EXISTS(SELECT 1 FROM chat_block b WHERE (b.user_id=m.user_id AND b.target_id=${job.actor_id}::uuid) OR (b.target_id=m.user_id AND b.user_id=${job.actor_id}::uuid))`,
+            getDatabase().select({ external_user_id: users.externalUserId, name: users.name, email: users.email }).from(members)
+              .innerJoin(users, eq(users.id, members.userId)).innerJoin(messages, eq(messages.id, job.entity_id))
+              .where(and(eq(members.conversationId, job.conversation_id), ne(members.userId, job.actor_id), isNull(members.leftAt),
+                or(isNull(members.mutedUntil), lt(members.mutedUntil, sql`now()`)), isNull(messages.deletedAt), gte(messages.createdAt, members.joinedAt),
+                notExists(getDatabase().select({ id: blocks.userId }).from(blocks).where(or(
+                  and(eq(blocks.userId, members.userId), eq(blocks.targetId, job.actor_id)), and(eq(blocks.targetId, members.userId), eq(blocks.userId, job.actor_id)),
+                ))))),
           );
           const sendRecipient = async (recipient: Record<string, unknown>) =>
             await rawChatPlatformRequest(
@@ -69,22 +120,21 @@ export async function rawDispatchChatEvents(
                 payload: {},
               },
             );
-          let nextRecipient = 0,
-            deliveryFailed = false;
+          let nextRecipient = 0;
+          let failure: { error: unknown } | undefined;
           await Promise.all(
             Array.from({ length: Math.min(8, recipients.length) }, async () => {
-              while (!deliveryFailed && nextRecipient < recipients.length) {
+              while (!failure && nextRecipient < recipients.length) {
                 const recipient = recipients[nextRecipient++]!;
                 try {
                   await sendRecipient(recipient);
-                } catch {
-                  deliveryFailed = true;
+                } catch (error) {
+                  failure ??= { error };
                 }
               }
             }),
           );
-          if (deliveryFailed)
-            throw new Error("notification_delivery_unavailable");
+          if (failure) throw failure.error;
         } else if (job.destination === "insight") {
           await rawChatPlatformRequest("insight", "/insight/chat/event", "POST", {
             idempotencyKey: job.id,
@@ -96,7 +146,10 @@ export async function rawDispatchChatEvents(
         } else if (job.destination === "discovery") {
           // Retried jobs always publish the latest version, not stale event content.
           const [snapshot] = await rawChatRows(
-            sql`SELECT m.*,e.id AS event_id,e.sequence::text FROM message m JOIN LATERAL(SELECT id,sequence FROM chat_event WHERE entity_id=m.id AND type IN ('message.created','message.updated','message.deleted') ORDER BY sequence DESC LIMIT 1)e ON true WHERE m.id=${job.entity_id}::uuid`,
+            getDatabase().select({ ...rawChatFields(messages), event_id: events.id, sequence: sql<string>`${events.sequence}::text` }).from(messages)
+              .innerJoin(events, eq(events.entityId, messages.id)).where(and(eq(messages.id, job.entity_id),
+                or(eq(events.type, "message.created"), eq(events.type, "message.updated"), eq(events.type, "message.deleted"))))
+              .orderBy(desc(events.sequence)).limit(1),
           );
           if (snapshot)
             await rawChatPlatformRequest("discovery", "/discovery/sync", "POST", [
@@ -125,18 +178,23 @@ export async function rawDispatchChatEvents(
               },
             ]);
         }
-        await getDatabase().execute(
-          sql`UPDATE chat_delivery SET delivered_at=clock_timestamp(),lease_token=NULL,lease_until=NULL,last_error=NULL WHERE event_id=${job.event_id}::uuid AND destination=${job.destination} AND lease_token=${lease}::uuid`,
-        );
+        await getDatabase().update(deliveries).set({ deliveredAt: sql`clock_timestamp()`, leaseToken: null, leaseUntil: null, lastError: null })
+          .where(and(eq(deliveries.eventId, job.event_id), eq(deliveries.destination, job.destination), eq(deliveries.leaseToken, lease)));
         delivered++;
-      } catch {
-        await getDatabase().execute(
-          sql`UPDATE chat_delivery SET available_at=clock_timestamp()+${Math.min(3600, 2 ** Math.min(job.attempts, 12))}*interval '1 second',lease_token=NULL,lease_until=NULL,last_error='upstream_unavailable' WHERE event_id=${job.event_id}::uuid AND destination=${job.destination} AND lease_token=${lease}::uuid`,
-        );
+      } catch (error) {
+        const code = deliveryErrorCode(error);
+        const retryAfter = error instanceof Error && "retryAfterSeconds" in error &&
+          typeof error.retryAfterSeconds === "number" ? error.retryAfterSeconds : 0;
+        const delay = Math.max(retryAfter, Math.min(3600, 2 ** Math.min(job.attempts, 12)));
+        await getDatabase().update(deliveries).set({ availableAt: sql`clock_timestamp()+${delay}*interval '1 second'`, leaseToken: null, leaseUntil: null, lastError: code })
+          .where(and(eq(deliveries.eventId, job.event_id), eq(deliveries.destination, job.destination), eq(deliveries.leaseToken, lease)));
+        const key = `${job.destination}:${code}`;
+        failures[key] = (failures[key] ?? 0) + 1;
         failed++;
       }
     }),
   );
+  if (failed) console.warn("[background] chat_delivery_failed", failures);
   return { claimed: jobs.length, delivered, failed };
 }
 
@@ -151,7 +209,8 @@ export async function rawChatDeliveryStatus(
   )
   rawRequireChatManager(member)
   return rawChatRows(
-    sql`SELECT e.id,e.type,d.destination,d.attempts,d.delivered_at AS "deliveredAt",d.last_error AS "lastError" FROM chat_event e JOIN chat_delivery d ON d.event_id=e.id WHERE e.conversation_id=${conversationId}::uuid ORDER BY e.sequence DESC LIMIT 100`
+    getDatabase().select({ id: events.id, type: events.type, destination: deliveries.destination, attempts: deliveries.attempts, deliveredAt: deliveries.deliveredAt, lastError: deliveries.lastError })
+      .from(events).innerJoin(deliveries, eq(deliveries.eventId, events.id)).where(eq(events.conversationId, conversationId)).orderBy(desc(events.sequence)).limit(100)
   )
 }
 export async function rawRetryChatDelivery(
@@ -170,8 +229,9 @@ export async function rawRetryChatDelivery(
     )
     rawRequireChatManager(member)
     const rows = await rawChatRows(
-      sql`UPDATE chat_delivery d SET attempts=0,available_at=clock_timestamp(),last_error=NULL,lease_token=NULL,lease_until=NULL FROM chat_event e WHERE e.id=d.event_id AND e.id=${eventId}::uuid AND e.conversation_id=${conversationId}::uuid AND d.delivered_at IS NULL AND (d.lease_until IS NULL OR d.lease_until<=clock_timestamp()) RETURNING d.destination`,
-      tx
+      tx.update(deliveries).set({ attempts: 0, availableAt: sql`clock_timestamp()`, lastError: null, leaseToken: null, leaseUntil: null }).from(events)
+        .where(and(eq(events.id, deliveries.eventId), eq(events.id, eventId), eq(events.conversationId, conversationId), isNull(deliveries.deliveredAt),
+          or(isNull(deliveries.leaseUntil), lte(deliveries.leaseUntil, sql`clock_timestamp()`)))).returning({ destination: deliveries.destination }),
     )
     if (!rows.length) throw createServiceError(409, "delivery_not_retryable")
     return { retried: rows.length }

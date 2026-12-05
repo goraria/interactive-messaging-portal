@@ -1,6 +1,6 @@
 "use client"
 
-import { caller, createQueryService, defineQuery } from "@/utils/caller"
+import { fetcher, createQuery, defineQuery } from "@/utils/fetcher"
 
 
 export interface LabResponse {
@@ -15,7 +15,7 @@ export interface LabResponse {
 const labQueryKey = ["lab", "auth"] as const
 
 export async function labAuth(): Promise<LabResponse> {
-  return caller<LabResponse>({
+  return fetcher<LabResponse>({
     url: "/internal/lab/auth",
     method: "GET",
     credentials: "include",
@@ -40,7 +40,7 @@ const labService = defineQuery<LabResponse, boolean>({
   }),
 })
 
-const useLabQuery = createQueryService(labService)
+const useLabQuery = createQuery(labService)
 
 export function useLabAuthQuery(enabled: boolean) {
   return useLabQuery(enabled)

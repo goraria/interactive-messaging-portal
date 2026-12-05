@@ -1,5 +1,5 @@
 "use client";
-import { caller } from "@/utils/caller";
+import { fetcher } from "@/utils/fetcher";
 import {
   messengerPageSchema,
   messengerMessageSchema,
@@ -10,7 +10,7 @@ import { z } from "@gorth-com/structure/cores/zod";
 const conversation = (id: string) =>
   `/internal/conversation/${encodeURIComponent(id)}`;
 export async function messengerRealtimeConnection(id: string) {
-  return caller({
+  return fetcher({
     url: "/external/socket/" + encodeURIComponent(id) + "/token",
     baseURL: null,
     schema: z.object({ url: z.string(), transport: z.literal("websocket") }),
@@ -18,26 +18,26 @@ export async function messengerRealtimeConnection(id: string) {
   });
 }
 export async function messengerPage(id: string, before?: string, q = "") {
-  return caller({
+  return fetcher({
     url: conversation(id) + "/message",
     baseURL: null,
-    params: { limit: 50, before, q },
+    query: { limit: 50, before, q },
     schema: messengerPageSchema,
     unwrapData: false,
     cache: "no-store",
   });
 }
 export async function messengerEvents(id: string, after: string) {
-  return caller({
+  return fetcher({
     url: conversation(id) + "/event",
     baseURL: null,
-    params: { after },
+    query: { after },
     schema: messengerEventsSchema,
     cache: "no-store",
   });
 }
 export async function messengerMessage(id: string) {
-  return caller({
+  return fetcher({
     url: "/internal/message/" + encodeURIComponent(id),
     baseURL: null,
     schema: messengerMessageSchema,
@@ -48,7 +48,7 @@ export async function sendMessengerMessage(
   id: string,
   input: { content: string; clientMessageId: string; assetIds: string[] },
 ) {
-  return caller({
+  return fetcher({
     url: conversation(id) + "/message",
     baseURL: null,
     method: "POST",
@@ -60,7 +60,7 @@ export async function changeMessengerMessage(
   id: string,
   input: { content: string; version: number } | null,
 ) {
-  return caller({
+  return fetcher({
     url: "/internal/message/" + encodeURIComponent(id),
     baseURL: null,
     method: input ? "PATCH" : "DELETE",
@@ -73,7 +73,7 @@ export async function reactMessengerMessage(
   emoji: string,
   remove = false,
 ) {
-  return caller({
+  return fetcher({
     url: "/internal/message/" + encodeURIComponent(id) + "/reaction",
     baseURL: null,
     method: remove ? "DELETE" : "POST",
@@ -82,7 +82,7 @@ export async function reactMessengerMessage(
   });
 }
 export async function readMessengerMessage(id: string) {
-  return caller({
+  return fetcher({
     url: "/internal/message/" + encodeURIComponent(id) + "/receipt",
     baseURL: null,
     method: "POST",
@@ -90,7 +90,7 @@ export async function readMessengerMessage(id: string) {
   });
 }
 export async function reportMessengerMessage(id: string, reason: string) {
-  return caller({
+  return fetcher({
     url: "/internal/message/" + encodeURIComponent(id) + "/report",
     baseURL: null,
     method: "POST",
@@ -102,10 +102,10 @@ export async function messengerMutation(
   method: "POST" | "PATCH" | "DELETE",
   body?: unknown,
 ) {
-  return caller({ url: path, baseURL: null, method, body });
+  return fetcher({ url: path, baseURL: null, method, body });
 }
 export async function messengerMembers(id: string) {
-  return caller({
+  return fetcher({
     url: conversation(id) + "/member",
     baseURL: null,
     schema: z.array(
@@ -120,15 +120,15 @@ export async function messengerMembers(id: string) {
   });
 }
 export async function messengerIndexedSearch(id: string, query: string) {
-  return caller({
+  return fetcher({
     url: conversation(id) + "/search",
     baseURL: null,
-    params: { q: query, limit: 50 },
+    query: { q: query, limit: 50 },
     schema: z.array(messengerMessageSchema),
   });
 }
 export async function messengerDeliveryStatus(id: string) {
-  return caller<
+  return fetcher<
     {
       id: string;
       type: string;
@@ -140,7 +140,7 @@ export async function messengerDeliveryStatus(id: string) {
   >({ url: conversation(id) + "/delivery", baseURL: null });
 }
 export async function messengerCalls(id: string) {
-  return caller({
+  return fetcher({
     url: conversation(id) + "/call",
     baseURL: null,
     schema: z.array(callSchema),
@@ -148,7 +148,7 @@ export async function messengerCalls(id: string) {
   });
 }
 export async function incomingMessengerCalls() {
-  return caller({
+  return fetcher({
     url: "/internal/call/incoming",
     baseURL: null,
     schema: z.array(callSchema),
@@ -156,7 +156,7 @@ export async function incomingMessengerCalls() {
   });
 }
 export async function messengerIce() {
-  return caller<{ iceServers: RTCIceServer[] }>({
+  return fetcher<{ iceServers: RTCIceServer[] }>({
     url: "/internal/call/ice",
     baseURL: null,
   });
@@ -166,7 +166,7 @@ export async function startMessengerCall(
   kind: "audio" | "video",
   clientId: string,
 ) {
-  return caller<{ id: string }>({
+  return fetcher<{ id: string }>({
     url: conversation(id) + "/call",
     baseURL: null,
     method: "POST",
@@ -178,7 +178,7 @@ export async function messengerSignal(
   kind: "offer" | "answer" | "ice" | "accept" | "reject" | "end",
   payload = "",
 ) {
-  return caller({
+  return fetcher({
     url: `/internal/call/${id}/signal`,
     baseURL: null,
     method: "POST",
@@ -186,7 +186,7 @@ export async function messengerSignal(
   });
 }
 export async function messengerSignals(id: string, after: string) {
-  return caller<{
+  return fetcher<{
     data: {
       sequence: string;
       kind: string;
@@ -197,13 +197,13 @@ export async function messengerSignals(id: string, after: string) {
   }>({
     url: `/internal/call/${id}/signal`,
     baseURL: null,
-    params: { after },
+    query: { after },
     unwrapData: false,
     cache: "no-store",
   });
 }
 export async function messengerBuckets() {
-  return caller<{ id: string; name: string }[]>({
+  return fetcher<{ id: string; name: string }[]>({
     url: "/external/media/bucket",
     baseURL: null,
   });
@@ -215,7 +215,7 @@ export async function uploadMessengerFile(
   signal: AbortSignal,
   onProgress: (percent: number) => void,
 ) {
-  const result = await caller<{
+  const result = await fetcher<{
     asset: { id: string };
     upload: { id: string; url: string; headers: Record<string, string> };
   }>({

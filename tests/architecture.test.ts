@@ -129,13 +129,8 @@ it("keeps Next config minimal, without legacy HTTP server forwarding or archive 
 });
 
 it("uses the app caller to resolve same-origin endpoints and retains the upstream fetcher", async () => {
-  const caller = await readFile(root + "utils/caller.tsx", "utf8");
-  expect(caller).toContain("formatApiPath(url)");
+  const caller = await readFile(root + "utils/fetcher.tsx", "utf8");
+  expect(caller).toContain("formatApiPath(String(options.url))");
   expect(caller).toContain("export function defineQuery");
-  expect(await readFile(root + "utils/fetcher.ts", "utf8")).toBe(
-    (await readFile(root + "pkg/client/utils/fetcher.ts", "utf8")).replaceAll(
-      "@gorth/",
-      "@gorth-com/",
-    ),
-  );
+  expect(await readFile(root + "utils/caller.ts", "utf8")).toContain("@gorth-com/structure/modules/http");
 });

@@ -24,7 +24,7 @@ provider configuration, verified-profile mapping, local policy and signed logout
 event integration. There is no signed HMAC BFF RPC, retired custom transaction
 store or raw access/refresh-token cookie.
 
-- `lib/auth/provider.ts`: Generic OAuth, verified SSO `sub`, fixed scopes and
+- `modules/structure/oauth-provider.ts`: Generic OAuth, verified SSO `sub`, fixed scopes and
   configured resource indicators; `prompt=select_account` on every login.
 - `lib/auth/server/index.ts`: native auth, Drizzle models, local status checks,
   account/session SID binding and isolated host-only cookies.

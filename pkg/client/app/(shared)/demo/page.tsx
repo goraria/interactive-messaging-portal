@@ -18,10 +18,7 @@ import { Spinner } from "@gorth/primitive/pattern/spinner"
 
 const initialParams = { from: "demo-page" }
 const initialBody = { title: "Demo body" }
-const initialHeaders = {
-  "x-demo-client": "demo-page",
-  "x-demo-feature": "endpoint",
-}
+const initialHeaders = {}
 const initialTimeout = 10000
 
 export default function Page() {

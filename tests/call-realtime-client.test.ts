@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const api = vi.hoisted(() => ({ caller: vi.fn() }));
-vi.mock("@/utils/caller", () => ({ caller: api.caller }));
+const api = vi.hoisted(() => ({ fetcher: vi.fn() }));
+vi.mock("@/utils/fetcher", () => ({ fetcher: api.fetcher }));
 import { subscribeIncomingCalls } from "@/lib/realtime/call-client";
 class Socket {
   static instances: Socket[] = [];
@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.stubGlobal("window", { location: { origin: "https://chat.example" } });
   vi.stubGlobal("WebSocket", Socket);
   Socket.instances = [];
-  api.caller.mockReset();
+  api.fetcher.mockReset();
 });
 afterEach(() => {
   for (const stop of cleanup.splice(0)) stop();
@@ -51,7 +51,7 @@ it("shares one authenticated socket between header and incoming UI, without idle
   expect(socket.url.href).toBe("wss://chat.example/external/socket/room/call");
   emit(socket, []);
   await vi.advanceTimersByTimeAsync(300000);
-  expect(api.caller).not.toHaveBeenCalled();
+  expect(api.fetcher).not.toHaveBeenCalled();
   expect(Socket.instances).toHaveLength(1);
   emit(socket, [call]);
   expect(a).toHaveBeenLastCalledWith([call]);
@@ -107,7 +107,7 @@ it("handles heartbeat and reconnect without calling call APIs", async () => {
   expect(Socket.instances).toHaveLength(2);
   emit(Socket.instances[1]!, [call]);
   expect(listener).toHaveBeenLastCalledWith([call]);
-  expect(api.caller).not.toHaveBeenCalled();
+  expect(api.fetcher).not.toHaveBeenCalled();
 });
 it("rejects malformed snapshots and stops retrying after revocation", async () => {
   const listener = vi.fn();
@@ -118,5 +118,5 @@ it("rejects malformed snapshots and stops retrying after revocation", async () =
   socket.onclose!({ code: 4401 });
   await vi.advanceTimersByTimeAsync(60000);
   expect(Socket.instances).toHaveLength(1);
-  expect(api.caller).not.toHaveBeenCalled();
+  expect(api.fetcher).not.toHaveBeenCalled();
 });

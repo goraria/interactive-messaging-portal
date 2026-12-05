@@ -1,6 +1,4 @@
 import { z } from "@gorth-com/structure/cores/zod";
-import { sql } from "drizzle-orm";
-
 export const chatId = z.string().uuid();
 export const chatPageSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -89,16 +87,6 @@ export const storageRequestSchema = z.object({
   bucketName: z.string().min(1).max(255),
 });
 
-// A deleted message never retains content/metadata in the API projection.
-export const chatMessageProjection = sql`m.id, m.conversation_id AS "conversationId",
-  COALESCE((SELECT max(e.sequence) FROM chat_event e WHERE e.entity_id=m.id),0)::text AS "syncVersion",
-  m.client_message_id AS "clientMessageId", m.version,
-  CASE WHEN m.deleted_at IS NULL THEN m.content ELSE '' END AS content,
-  m.type, CASE WHEN m.deleted_at IS NULL THEN m.metadata-'requestFingerprint' ELSE '{}'::jsonb END AS metadata,
-  to_char(m.edited_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "editedAt", to_char(m.deleted_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "deletedAt",
-  to_char(m.created_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt", to_char(m.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "updatedAt",
-  json_build_object('id', COALESCE(u.external_user_id, m.sender_id::text, ''),
-    'name', COALESCE(u.name, 'Deleted user'), 'email', NULL) AS "user"`;
 
 export interface ChatMembership extends Record<string, unknown> {
   user_id: string;
@@ -112,8 +100,3 @@ export interface ChatMessageRecord extends Record<string, unknown> {
   syncVersion: string;
   version: number;
 }
-
-export const chatMessageDetailsProjection = sql`${chatMessageProjection},
-  CASE WHEN m.deleted_at IS NOT NULL THEN '[]'::json ELSE COALESCE((SELECT json_agg(json_build_object('id',a.id,'fileName',a.file_name,'mimeType',a.mime_type,'sizeBytes',a.size_bytes,'fileUrl','/chat/attachment/'||a.id||'/download')) FROM message_attachment a WHERE a.message_id=m.id),'[]'::json) END AS attachments,
-  COALESCE((SELECT json_agg(json_build_object('id',r.id,'userId',r.user_id,'emoji',r.emoji)) FROM message_reaction r WHERE r.message_id=m.id),'[]'::json) AS reactions,
-  COALESCE((SELECT json_agg(json_build_object('userId',r.user_id,'status',r.status)) FROM message_receipt r WHERE r.message_id=m.id),'[]'::json) AS receipts`;

@@ -10,7 +10,7 @@ import {
 } from "@gorth-com/primitive/cores/lucide";
 import { cn } from "@gorth-com/primitive/cores/cn";
 import { useLayout } from "@gorth-com/primitive/providers/layout";
-import { Broadcast } from "@/components/conversation/broadcast";
+import { Broadcast } from "@/components/form/broadcast";
 import { ConversationState } from "@/components/conversation/conversation-state";
 import { MessHeader } from "@/components/conversation/mess-header";
 import { useAuth } from "@/hooks/use-auth";
@@ -39,7 +39,11 @@ export default function ChatConversationPage() {
   );
 
   if (auth.loading || userLoading || (user && conversationQuery.isPending)) {
-    return <ConversationState loading className="h-full" />;
+    return (
+      <div className={cn("flex min-h-0 flex-1", variant === "floating" && "pb-2")}>
+        <ConversationState loading className="min-h-0" />
+      </div>
+    );
   }
 
   if (conversationQuery.error) {

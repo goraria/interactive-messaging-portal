@@ -7,14 +7,7 @@ import {
 vi.mock("@/utils/environment", () => ({
   appUrl: "https://chat-machine.test",
   authUrl: "https://sso-machine.test",
-  oauthAudience: "https://chat-audience.test",
   isProduction: true,
-  oauthNotifyAudience: "https://notify-machine.test",
-  oauthResourceAudience: "https://resource-machine.test",
-  oauthDiscoveryAudience: "https://discovery-machine.test",
-  oauthMediaAudience: "https://media-machine.test",
-  oauthInsightAudience: "https://insight-machine.test",
-  oauthCommerceAudience: "",
 }));
 import { rawVerifyChatBackend } from "@/services/chat-platform";
 let pair: Awaited<ReturnType<typeof generateKeyPair>>,
@@ -39,7 +32,7 @@ async function token(override: Record<string, unknown> = {}, typ = "at+jwt") {
   const now = Math.floor(Date.now() / 1000);
   return new SignJWT({
     iss: "https://sso-machine.test/auth",
-    aud: "https://chat-audience.test",
+    aud: "https://chat-machine.test",
     sub: "existing-confidential",
     client_id: "existing-confidential",
     iat: now,
@@ -126,3 +119,13 @@ it("requires the storage URL audience and a 120-second lifetime", async () => {
     ),
   ).rejects.toBeTruthy();
 });
+
+vi.mock("@/services/platform-service", () => ({
+  resolvePlatformOrigin: async (endpoint: string) => ({
+    notification: "https://notify-machine.test",
+    resource: "https://resource-machine.test",
+    discovery: "https://discovery-machine.test",
+    media: "https://media-machine.test",
+    insight: "https://insight-machine.test",
+  } as Record<string, string>)[endpoint],
+}));

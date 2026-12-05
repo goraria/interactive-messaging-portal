@@ -29,7 +29,7 @@ import {
   useUsersQuery,
 } from "@/queries/chat";
 import type { User } from "@/schemas/client/chat";
-import { NewGroup } from "@/components/conversation/new-group";
+import { NewGroup } from "@/components/form/new-group";
 import { useNetworkErrorToast } from "@/hooks/use-network-error-toast";
 
 export default function ChatPage() {
@@ -190,7 +190,7 @@ export default function ChatPage() {
                         }}
                         trailing={
                           selectedUserId === candidate.id ? (
-                            <Spinner variant="infinite" size={16} />
+                            <Spinner size={16} />
                           ) : null
                         }
                       />

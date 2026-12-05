@@ -1,11 +1,11 @@
 import "server-only";
 import type { MiddlewareHandler, ErrorHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
-import type { ApiEnv } from "@/utils/interface";
+import type { Binding } from "@/modules/utils/interface";
 import { appUrl } from "@/utils/environment";
 import { httpError } from "@/middlewares/http";
 
-export function requireSocket(): MiddlewareHandler<ApiEnv> {
+export function requireSocket(): MiddlewareHandler<Binding> {
   return async (context, next) => {
     if (!appUrl || context.req.header("origin") !== new URL(appUrl).origin)
       return context.json({ error: "invalid_origin" }, 403);

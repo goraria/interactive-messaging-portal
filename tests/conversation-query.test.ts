@@ -2,14 +2,14 @@ import { afterEach, expect, it, vi } from "vitest";
 vi.hoisted(() => {
   vi.stubGlobal("window", {});
 });
-vi.mock("@/utils/caller", () => ({
+vi.mock("@/utils/fetcher", () => ({
   defineQuery: (config: unknown) => config,
   defineMutation: (config: unknown) => config,
-  createQueryService: (service: {
+  createQuery: (service: {
     queryOptions: (input: unknown) => unknown;
   }) => service.queryOptions,
-  createMutationService: () => vi.fn(),
-  caller: vi.fn(),
+  createMutation: () => vi.fn(),
+  fetcher: vi.fn(),
 }));
 import {
   QueryClient,
@@ -17,7 +17,7 @@ import {
   type QueryObserverOptions,
 } from "@gorth-com/primitive/cores/tanstack/query";
 import { useConversationsQuery, useConversationQuery } from "@/queries/chat";
-import { caller } from "@/utils/caller";
+import { fetcher } from "@/utils/fetcher";
 import {
   messengerCalls,
   messengerEvents,
@@ -37,14 +37,14 @@ it("uses a single internal prefix for conversation requests", async () => {
   await startMessengerCall(id, "audio", "call-a");
 
   const prefix = "/internal/conversation/conversation-a";
-  expect(vi.mocked(caller).mock.calls.map(([options]) => options.url)).toEqual([
+  expect(vi.mocked(fetcher).mock.calls.map(([options]) => options.url)).toEqual([
     prefix + "/message",
     prefix + "/message",
     prefix + "/event",
     prefix + "/call",
     prefix + "/call",
   ]);
-  expect(caller).toHaveBeenCalledWith(expect.objectContaining({
+  expect(fetcher).toHaveBeenCalledWith(expect.objectContaining({
     url: prefix + "/message",
     method: "POST",
     body: message,

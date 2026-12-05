@@ -7,15 +7,6 @@ const validEnvironment = {
   oauthClientId: "chat-fixture",
   oauthClientSecret: "fixture-confidential-secret",
   sessionSecret: "fixture-only-session-secret-at-least-32-bytes",
-  oauthAudience: "http://localhost:3030",
-  oauthNotifyAudience: "http://localhost:7072",
-  oauthResourceAudience: "http://localhost:7073",
-  oauthDiscoveryAudience: "http://localhost:7074",
-  oauthPaymentAudience: "",
-  oauthBillingAudience: "",
-  oauthMediaAudience: "",
-  oauthInsightAudience: "",
-  oauthCommerceAudience: "",
   isProduction: false,
 };
 
@@ -23,7 +14,7 @@ beforeEach(() => {
   vi.resetModules();
 });
 
-it("keeps the Chat audience separate from the seven optional service audiences", async () => {
+it("keeps the Chat audience with its own audience", async () => {
   vi.doMock("@/utils/environment", () => ({ ...validEnvironment }));
   const { getAuthConfig } = await import("@/lib/auth/config");
   const config = getAuthConfig();
@@ -32,19 +23,14 @@ it("keeps the Chat audience separate from the seven optional service audiences",
   expect(config.issuer).toBe("http://localhost:3000/auth");
   expect(config.clientId).toBe("chat-fixture");
   expect(config).not.toHaveProperty("serverOrigin");
-  expect(config.resources).toEqual([
-    "http://localhost:3030",
-    "http://localhost:7072",
-    "http://localhost:7073",
-    "http://localhost:7074",
-  ]);
+  expect(config.origin).toBe("http://localhost:3030");
 });
 
 it("fails closed for missing root env and logs names without values or secrets", async () => {
   vi.doMock("@/utils/environment", () => ({
     ...validEnvironment,
+    appUrl: "",
     authUrl: "",
-    oauthAudience: "",
     sessionSecret: "",
   }));
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -52,8 +38,8 @@ it("fails closed for missing root env and logs names without values or secrets",
   expect(getAuthConfig).toThrow("Authentication invalid configuration");
   expect(log).toHaveBeenCalledExactlyOnceWith("[auth/config]", {
     missingVariables: [
+      "NEXT_PUBLIC_APP_URL",
       "NEXT_PUBLIC_AUTH_URL",
-      "NEXT_OAUTH_AUDIENCE",
       "NEXT_SESSION_SECRET",
     ],
     invalidVariables: [],

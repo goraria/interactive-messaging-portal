@@ -1,12 +1,11 @@
 import { expect, it } from "vitest"
-import type { Context } from "hono"
-import type { ApiEnv } from "@/utils/interface"
+import type { Event } from "@/modules/utils/interface"
 import { isAdmin } from "@/utils/controller"
 import { updateUserSchema } from "@/schemas/chat"
 
 it("grants local administration only from the current application's database role", () => {
   const response = (auth?: unknown) =>
-    ({ get: () => auth }) as unknown as Context<ApiEnv>
+    ({ get: () => auth }) as unknown as Event
   expect(isAdmin(response())).toBe(false)
   expect(
     isAdmin(

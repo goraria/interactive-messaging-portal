@@ -1,11 +1,11 @@
 "use client"
 
 import {
-  createMutationService,
-  createQueryService,
+  createMutation,
+  createQuery,
   defineMutation,
   defineQuery,
-} from "@/utils/caller"
+} from "@/utils/fetcher"
 import {
   notificationPageSchema,
   notificationSchema,
@@ -38,7 +38,7 @@ const notificationsService = defineQuery<NotificationPage, ListNotificationsInpu
       url: "/external/notification",
       baseURL: null,
       method: "GET",
-      params: { limit, offset, unread },
+      query: { limit, offset, unread },
       unwrapData: false,
       schema: notificationPageSchema,
       cache: "no-store",
@@ -77,7 +77,7 @@ const markReadService = defineMutation<{ updated: number }, string | undefined>(
     url: "/external/notification/read",
     baseURL: null,
     method: "PATCH",
-    params: id ? { id } : undefined,
+    query: id ? { id } : undefined,
     unwrapData: false,
     schema: notificationUpdateResultSchema,
     toast: {
@@ -92,7 +92,7 @@ const archiveService = defineMutation<Notification, string>({
     url: "/external/notification/archive",
     baseURL: null,
     method: "PATCH",
-    params: { id },
+    query: { id },
     schema: notificationSchema,
     toast: {
       error: "Unable to archive notification",
@@ -106,7 +106,7 @@ const deleteService = defineMutation<null, string>({
     url: "/external/notification",
     baseURL: null,
     method: "DELETE",
-    params: { id },
+    query: { id },
     unwrapData: false,
     toast: {
       error: "Unable to delete notification",
@@ -115,11 +115,11 @@ const deleteService = defineMutation<null, string>({
   invalidates: [notificationQueryKeys.all],
 })
 
-const useNotifications = createQueryService(notificationsService)
-const useUnreadCount = createQueryService(unreadCountService)
-const useMarkRead = createMutationService(markReadService)
-const useArchive = createMutationService(archiveService)
-const useDelete = createMutationService(deleteService)
+const useNotifications = createQuery(notificationsService)
+const useUnreadCount = createQuery(unreadCountService)
+const useMarkRead = createMutation(markReadService)
+const useArchive = createMutation(archiveService)
+const useDelete = createMutation(deleteService)
 
 export function useNotificationsQuery(
   enabled: boolean,

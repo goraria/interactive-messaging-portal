@@ -1,10 +1,9 @@
-import type { Context } from "hono";
 import { html } from "hono/html";
-import type { ApiEnv } from "@/utils/interface";
+import type { Event } from "@/modules/utils/interface";
 import { rawReadAppIdentity } from "@/models/session";
 import { Home, HomeError } from "@/features/home/index";
 
-export async function actHome(context: Context<ApiEnv>) {
+export async function actHome(context: Event) {
   try {
     const identity = await rawReadAppIdentity(context.req.raw.headers);
     if (identity) return context.redirect("/chat", 302);

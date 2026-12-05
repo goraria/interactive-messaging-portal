@@ -1,4 +1,5 @@
 import "server-only"
+import { resolvePlatformOrigin } from "@/services/platform-service"
 import {
   clientCredentialsTokenRequest,
   requestToResourceInput,
@@ -6,17 +7,17 @@ import {
   isInsufficientScopeError,
 } from "better-auth/oauth2"
 import { chatGrantSchema } from "@/schemas/chat-platform"
-import { fetcher } from "@/utils/fetcher"
+import { caller } from "@/utils/caller"
 import * as environment from "@/utils/environment"
 import { createServiceError } from "@/utils/service"
 
 const registry = {
-  notification: environment.oauthNotifyAudience,
-  resource: environment.oauthResourceAudience,
-  discovery: environment.oauthDiscoveryAudience,
-  media: environment.oauthMediaAudience,
-  insight: environment.oauthInsightAudience,
-}
+  notification: "notification",
+  resource: "resource",
+  discovery: "discovery",
+  media: "media",
+  insight: "insight",
+} as const
 const machineScopes = {
   notification: "chat:notification:publish",
   discovery: "chat:discovery:write",
@@ -26,6 +27,34 @@ const machineScopes = {
 }
 const grants = new Map<string, { token: string; expires: number }>()
 const inflight = new Map<string, Promise<string>>()
+
+const diagnosticCodes = new Set([
+  "invalid_access_token", "insufficient_scope", "unauthorized_oauth_client",
+  "invalid_client", "unauthorized_client", "invalid_scope", "invalid_target",
+  "rate_limit_unavailable", "rate_limit_exceeded", "service_not_configured",
+  "sso_directory_unavailable", "sso_service_bindings_unavailable", "sso_service_not_registered",
+  "machine_oauth_not_configured", "invalid_sync_event",
+  "recipient_not_registered", "invalid_request", "internal_error",
+  "auth_unavailable", "internal_server_error",
+])
+
+function platformFailure(status: number, data: unknown, retryAfter?: unknown) {
+  const code = data && typeof data === "object" && "error" in data ? data.error : undefined
+  let retryAfterSeconds: number | undefined
+  if (status === 429) {
+    const header = typeof retryAfter === "string" ? retryAfter.trim() : ""
+    const delay = /^\d+$/.test(header)
+      ? Number(header)
+      : Math.ceil((Date.parse(header) - Date.now()) / 1000)
+    retryAfterSeconds = Number.isSafeInteger(delay) && delay > 0 ? delay : 60
+  }
+  return {
+    status,
+    code: typeof code === "string" && diagnosticCodes.has(code) ? code : undefined,
+    retryAfterSeconds,
+  }
+}
+
 export function rawTrustedChatOrigin(raw: string) {
   let url: URL
   try {
@@ -47,10 +76,12 @@ export function rawTrustedChatOrigin(raw: string) {
     throw createServiceError(503, "invalid_platform_origin")
   return url.origin
 }
-export async function rawChatBackendToken(domain: keyof typeof machineScopes) {
-  const existing = grants.get(domain)
+export async function rawChatBackendToken(domain: keyof typeof machineScopes, serviceOrigin?: string) {
+  const resource = rawTrustedChatOrigin(domain === "chat" ? environment.appUrl : serviceOrigin ?? await resolvePlatformOrigin(registry[domain]) ?? "")
+  const key = domain + ":" + resource
+  const existing = grants.get(key)
   if (existing && existing.expires > Date.now() + 30000) return existing.token
-  if (inflight.has(domain)) return inflight.get(domain)!
+  if (inflight.has(key)) return inflight.get(key)!
   const request = (async () => {
     try {
       if (
@@ -72,11 +103,9 @@ export async function rawChatBackendToken(domain: keyof typeof machineScopes) {
           method: "client_secret_basic",
         },
         scope: machineScopes[domain],
-        resource: rawTrustedChatOrigin(
-          domain === "chat" ? environment.oauthAudience : registry[domain]
-        ),
+        resource,
       })
-      const result = await fetcher({
+      const result = await caller({
         url: endpoint,
         method: "POST",
         headers: input.headers,
@@ -84,22 +113,28 @@ export async function rawChatBackendToken(domain: keyof typeof machineScopes) {
         redirect: "error",
         cache: "no-store",
         timeout: 10000,
+        acceptStatus: () => true,
+      }).catch(() => {
+        throw createServiceError(503, "backend_grant_transport_failed")
       })
+      if (result.status < 200 || result.status >= 300)
+        throw createServiceError(503, "backend_grant_rejected", platformFailure(result.status, result.data))
       const grant = chatGrantSchema.parse(result.data)
-      grants.set(domain, {
+      grants.set(key, {
         token: grant.access_token,
         expires: Date.now() + grant.expires_in * 1000,
       })
       return grant.access_token
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && "statusCode" in error) throw error
       throw createServiceError(503, "backend_grant_unavailable")
     }
   })()
-  inflight.set(domain, request)
+  inflight.set(key, request)
   try {
     return await request
   } finally {
-    inflight.delete(domain)
+    inflight.delete(key)
   }
 }
 export async function rawChatPlatformRequest<T>(
@@ -109,7 +144,7 @@ export async function rawChatPlatformRequest<T>(
   body?: unknown,
   userToken?: string
 ): Promise<T> {
-  const origin = rawTrustedChatOrigin(registry[domain])
+  const origin = rawTrustedChatOrigin(await resolvePlatformOrigin(registry[domain]) ?? "")
   const target = new URL(origin)
   if (
     !path.startsWith("/" + domain + "/") ||
@@ -124,9 +159,9 @@ export async function rawChatPlatformRequest<T>(
   if (!token) {
     if (domain === "resource")
       throw createServiceError(403, "delegated_user_token_required")
-    token = await rawChatBackendToken(domain)
+    token = await rawChatBackendToken(domain, origin)
   }
-  const result = await fetcher<T>({
+  const result = await caller<T>({
     url: target,
     method,
     body,
@@ -138,13 +173,16 @@ export async function rawChatPlatformRequest<T>(
     redirect: "error",
     cache: "no-store",
     timeout: 10000,
-    validateStatus: () => true,
+    acceptStatus: () => true,
+  }).catch(() => {
+    throw createServiceError(503, "platform_transport_failed")
   })
-  if (result.status === 401 && !userToken) grants.delete(domain)
+  if (result.status === 401 && !userToken) grants.delete(domain + ":" + origin)
   if (result.status < 200 || result.status >= 300)
     throw createServiceError(
       result.status >= 500 ? 503 : result.status,
-      "platform_request_failed"
+      "platform_request_failed",
+      platformFailure(result.status, result.data, result.headers?.get("retry-after") ?? undefined)
     )
   return result.data
 }
@@ -163,7 +201,7 @@ export async function rawVerifyChatBackend(request: Request, storage = false) {
         "/internal/storage/credential",
         rawTrustedChatOrigin(environment.appUrl)
       ).href
-    : rawTrustedChatOrigin(environment.oauthAudience)
+    : rawTrustedChatOrigin(environment.appUrl)
   const input = requestToResourceInput(request)
   if (
     !input.authorizationHeader ||

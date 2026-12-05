@@ -1,8 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { PgDialect } from "drizzle-orm/pg-core";
-const fixture = vi.hoisted(() => ({ rows: vi.fn(), access: vi.fn() }));
-vi.mock("@/database", () => ({ getDatabase: () => ({}) }));
-vi.mock("@/models/index", () => ({
+import { drizzle } from "drizzle-orm/postgres-js";
+const fixture = vi.hoisted(() => ({ rows: vi.fn(), access: vi.fn(), database: {} as unknown }));
+vi.mock("@/database", () => ({ getDatabase: () => fixture.database }));
+vi.mock("@/models/index", async (original) => ({
+  ...await original<typeof import("@/models/index")>(),
   rawChatRows: fixture.rows,
   rawCheckConversationAccess: fixture.access,
   rawAppendChatEvent: vi.fn(),
@@ -13,15 +14,15 @@ vi.mock("@/utils/formatter", () => ({
 }));
 import { rawGetChatConversation } from "@/models/conversation";
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => { vi.resetAllMocks(); fixture.database = drizzle.mock(); });
 it("reads detail in one round trip scoped to the active member and exact conversation", async () => {
   fixture.rows.mockResolvedValue([{ id: "conversation-a" }]);
   await expect(
     rawGetChatConversation("conversation-a", "viewer-a"),
   ).resolves.toEqual({ id: "conversation-a" });
-  const query = new PgDialect().sqlToQuery(fixture.rows.mock.calls[0]![0]);
-  expect(query.sql).toContain("cm.left_at IS NULL");
-  expect(query.sql).toContain("cm.user_id=");
+  const query = fixture.rows.mock.calls[0]![0].toSQL();
+  expect(query.sql).toContain('"viewer_membership"."left_at" is null');
+  expect(query.sql).toContain('"viewer_membership"."user_id" =');
   expect(query.params).toContain("viewer-a");
   expect(query.params).toContain("conversation-a");
   expect(fixture.rows).toHaveBeenCalledOnce();
@@ -36,7 +37,7 @@ it.each([403, 404])(
       rawGetChatConversation("conversation-a", "outsider"),
     ).rejects.toEqual({ statusCode });
     expect(fixture.access).toHaveBeenCalledWith(
-      {},
+      fixture.database,
       "conversation-a",
       "outsider",
     );

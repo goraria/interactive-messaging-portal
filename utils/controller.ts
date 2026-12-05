@@ -1,11 +1,10 @@
-import type { Context } from "hono";
 import type { ZodType } from "@gorth-com/structure/cores/zod";
-import type { ApiEnv } from "@/utils/interface";
+import type { Event } from "@/modules/utils/interface";
 import { listQuerySchema } from "@/schemas/chat";
 import type { AuthUserInput } from "@/models/user";
 import { createServiceError } from "@/utils/service";
 
-export function getParam(context: Context<ApiEnv>, name: string) {
+export function getParam(context: Event, name: string) {
   const bindings = context.env as
     { routeParams?: Record<string, string | string[] | undefined> } | undefined;
   const params = bindings?.routeParams;
@@ -15,7 +14,7 @@ export function getParam(context: Context<ApiEnv>, name: string) {
 }
 
 export function getVerifiedUser(
-  context: Context<ApiEnv>,
+  context: Event,
 ): AuthUserInput | null {
   const auth = context.get("auth");
   if (!auth?.user) return null;
@@ -28,7 +27,7 @@ export function getVerifiedUser(
   };
 }
 
-export function isAdmin(context: Context<ApiEnv>) {
+export function isAdmin(context: Event) {
   return context.get("auth")?.localRole === "admin";
 }
 
@@ -38,7 +37,7 @@ export function assertControllerAccess(allowed: boolean) {
 
 export async function parseBody<T>(
   schema: ZodType<T>,
-  context: Context<ApiEnv>,
+  context: Event,
 ) {
   if (
     context.req.header("content-type")?.split(";", 1)[0]?.trim() !==
@@ -54,6 +53,6 @@ export async function parseBody<T>(
   return schema.parse(input);
 }
 
-export function parseListLimit(context: Context<ApiEnv>) {
+export function parseListLimit(context: Event) {
   return listQuerySchema.parse(context.req.query()).limit;
 }

@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, afterAll, expect, it, vi } from "vitest"
 import { randomUUID } from "node:crypto"
-import { sql } from "drizzle-orm"
+import { sql, type SQL } from "drizzle-orm"
 const external = vi.hoisted(() => ({ platform: vi.fn(), publish: vi.fn() }))
 vi.mock("@/services/chat-platform", () => ({
   rawChatPlatformRequest: external.platform,
@@ -13,7 +13,7 @@ vi.mock("@/services/realtime", async (original) => {
   } }
 })
 import { getDatabase } from "@/database"
-import { rawChatRows, rawCheckConversationAccess } from "@/models/index"
+import { rawCheckConversationAccess } from "@/models/index"
 import * as conversations from "@/models/conversation"
 import * as messages from "@/models/message"
 import * as calls from "@/models/chat-call"
@@ -25,6 +25,10 @@ import { conversationDetailsSchema } from "@/schemas/client/chat"
 import { messengerMessageSchema } from "@/schemas/client/messenger"
 
 const database = getDatabase()
+// Cloud fixtures inspect catalog metadata and arrange faults independently of production model APIs.
+async function rawChatRows<T extends Record<string, unknown> = Record<string, unknown>>(query: SQL) {
+  return Array.from(await database.execute(query)) as T[]
+}
 const users: string[] = []
 const conversationIds: string[] = []
 let authBefore: unknown

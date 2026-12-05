@@ -1,10 +1,11 @@
 "use client";
+
+import { AddConversationMemberForm, ConversationSearchForm } from "@/components/form/conversation-tools";
 import { useEffect, useState } from "react";
 import { useNetworkErrorToast } from "@/hooks/use-network-error-toast";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@gorth-com/primitive/cores/tanstack/query";
 import { Button } from "@gorth-com/primitive/custom/button";
-import { Input } from "@gorth-com/primitive/default/input";
 import { useUser } from "@/hooks/use-user";
 import {
   chatQueryKeys,
@@ -66,7 +67,6 @@ export function ConversationTools({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<MessengerMessage[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [target, setTarget] = useState("");
   const [error, setError] = useState<string | null>(null);
   const networkError = useNetworkErrorToast(error);
   const [busy, setBusy] = useState(false);
@@ -152,24 +152,12 @@ export function ConversationTools({
           Messages are processed by GorCer servers. End-to-end encryption is not
           enabled.
         </p>
-        <form
-          className="space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void search();
-          }}
-        >
-          <Input
-            aria-label="Search messages"
-            placeholder="Search conversation…"
-            value={query}
-            maxLength={200}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <Button variant="outline" disabled={busy || !query.trim()}>
-            Search
-          </Button>
-          <Button
+        <ConversationSearchForm
+          initialQuery={query}
+          pending={busy}
+          onQueryChange={setQuery}
+          onSearch={() => search()}
+          indexedSearch={<Button
             type="button"
             variant="ghost"
             disabled={busy || !query.trim()}
@@ -190,8 +178,8 @@ export function ConversationTools({
             }}
           >
             Indexed search
-          </Button>
-        </form>
+          </Button>}
+        />
         {results.map((message) => (
           <article
             key={message.id}
@@ -360,41 +348,15 @@ export function ConversationTools({
           ))}
       </section>
       {view === "members" && conversation?.type !== "direct" && manager ? (
-        <form
-          className="space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (target)
-              void mutate(base + "/member", "POST", {
-                userId: target,
-                role: "member",
-              });
+        <AddConversationMemberForm
+          members={users.filter((candidate) =>
+            !members.some((member) => member.userId === candidate.id && !member.leftAt)
+          )}
+          pending={busy}
+          onAdd={async (userId) => {
+            await mutate(base + "/member", "POST", { userId, role: "member" });
           }}
-        >
-          <select
-            aria-label="Member to add"
-            value={target}
-            onChange={(event) => setTarget(event.target.value)}
-          >
-            <option value="">Select a member</option>
-            {users
-              .filter(
-                (candidate) =>
-                  !members.some(
-                    (member) =>
-                      member.userId === candidate.id && !member.leftAt,
-                  ),
-              )
-              .map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.name}
-                </option>
-              ))}
-          </select>
-          <Button variant="outline" disabled={busy || !target}>
-            Add member
-          </Button>
-        </form>
+        />
       ) : null}
       <div hidden={view !== "settings"} className="space-y-3">
         {conversation?.type !== "direct" && own?.role !== "owner" ? (

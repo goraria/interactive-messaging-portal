@@ -1,15 +1,13 @@
 "use client";
 
+import "@/styles/globals.css";
+import InternalServerErrorPage from "@gorth-com/primitive/pages/internal-server-error";
+
 export default function GlobalError() {
   return (
     <html lang="en">
-      <body>
-        <main>
-          <h1>Something went wrong</h1>
-          <button type="button" onClick={() => window.location.reload()}>
-            Reload Chat
-          </button>
-        </main>
+      <body className="bg-background text-foreground">
+        <InternalServerErrorPage />
       </body>
     </html>
   );

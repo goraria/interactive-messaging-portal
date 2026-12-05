@@ -2,14 +2,14 @@ import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({ definitions: [] as unknown[] }));
-vi.mock("@/utils/caller", () => ({
+vi.mock("@/utils/fetcher", () => ({
   defineQuery: (options: unknown) => {
     fixture.definitions.push(options);
     return options;
   },
   defineMutation: (options: unknown) => options,
-  createQueryService: () => vi.fn(),
-  createMutationService: () => vi.fn(),
+  createQuery: () => vi.fn(),
+  createMutation: () => vi.fn(),
 }));
 import "@/queries/notification";
 

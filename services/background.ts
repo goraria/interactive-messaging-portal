@@ -15,12 +15,16 @@ export async function rawProcessBackgroundJob(message: unknown) {
   )
     throw new Error("Invalid background job");
   const { rawDispatchChatEvents: dispatchChatEvents } = await import("@/models/chat-delivery");
+  let deferred = false;
   for (let batch = 0; batch < 10; batch++) {
     const result = await dispatchChatEvents();
-    if ("failed" in result && result.failed)
-      throw new Error("Background delivery deferred");
-    if (!result.claimed) return;
+    deferred ||= result.failed > 0;
+    if (!result.claimed) {
+      if (deferred) throw new Error("Background delivery deferred");
+      return;
+    }
   }
+  if (deferred) throw new Error("Background delivery deferred");
   if (vercelDeployment) await rawEnqueueBackgroundJob();
 }
 export async function rawEnqueueBackgroundJob() {

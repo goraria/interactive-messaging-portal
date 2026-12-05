@@ -4,9 +4,9 @@ import {
   chatAssetInfoSchema,
   chatStorageConfigurationSchema,
 } from "@/schemas/chat-platform";
-import { sql } from "drizzle-orm";
 import { getDatabase } from "@/database";
-import { rawChatRows, rawCheckConversationAccess, rawCheckMessageAccess } from "@/models/index"
+import { rawCheckConversationAccess, rawCheckMessageAccess } from "@/models/index"
+import { rawGetChatAttachmentById } from "@/models/message"
 import { rawChatPlatformRequest } from "@/services/chat-platform";
 import { createServiceError } from "@/utils/service";
 import * as env from "@/utils/environment";
@@ -96,9 +96,7 @@ export async function rawDownloadChatAttachment(
   id: string,
   userId: string,
 ) {
-  const [attachment] = await rawChatRows(
-    sql`SELECT * FROM message_attachment WHERE id=${id}::uuid`,
-  );
+  const [attachment] = await rawGetChatAttachmentById(id);
   if (!attachment?.media_asset_id)
     throw createServiceError(404, "attachment_unavailable");
   const { message } = await rawCheckMessageAccess(

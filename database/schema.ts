@@ -1,12 +1,12 @@
+export { externalOriginTable } from "./external-origin";
 import { userTable } from "./auth";
 export {
+  userRole,
   userStatus,
   userTable,
   sessionTable,
   accountTable,
   verificationTable,
-  legacySessionTable,
-  legacyVerificationTable,
   rateLimitTable,
   revocationTable,
   proofTable,
@@ -458,3 +458,4 @@ export const chatSignalsTable = pgTable(
     ),
   ],
 );
+export { platformServiceTable } from "./platform-service";

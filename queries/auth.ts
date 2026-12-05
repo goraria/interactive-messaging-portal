@@ -4,11 +4,10 @@ import {
   useMutation,
   useQueryClient,
 } from "@gorth-com/primitive/cores/tanstack/query";
-import { authClient } from "@/lib/auth/client";
-import { resetCallerAuthentication } from "@/lib/auth/client/retry";
+import { authClient, sessionRetry } from "@/lib/auth/client";
 import { resolveInternalPath } from "@/utils/client/formatter";
 import { formatAuthUser } from "@/utils/client/formatter";
-import type { AuthMeResponse, AuthUser } from "@/utils/interface";
+import type { AuthMeResponse, AuthUser } from "@/modules/utils/interface";
 
 export async function me(): Promise<AuthUser | null> {
   const result = await authClient.getSession();
@@ -27,7 +26,7 @@ export function useAuthAccount() {
   };
 }
 export async function login(returnTo: unknown = "/") {
-  resetCallerAuthentication();
+  sessionRetry.reset();
   const result = await authClient.signIn.social({
     provider: "gorth",
     callbackURL: resolveInternalPath(returnTo),
@@ -40,7 +39,7 @@ export async function register(returnTo: unknown = "/") {
   return login(returnTo);
 }
 export async function logout(returnTo = "/") {
-  resetCallerAuthentication();
+  sessionRetry.reset();
   const result = await authClient.signOut();
   if (result.error) throw new Error(result.error.message ?? "Sign out failed");
   window.location.replace(resolveInternalPath(returnTo));

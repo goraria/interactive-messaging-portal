@@ -1,5 +1,7 @@
 "use client";
 
+import { ServiceHealth } from "@/components/service-health";
+
 import { useState } from "react";
 import { Label } from "@gorth-com/primitive/default/label";
 import { Input } from "@gorth-com/primitive/default/input";
@@ -12,19 +14,25 @@ import {
   parseJsonInput,
   stringifyJson,
 } from "@/utils/client/formatter";
-import type { DemoApiRequest } from "@/utils/interface";
+import type { DemoApiRequest } from "@/modules/utils/interface";
 import { useDemoJsonMutation } from "@/queries/demo";
 import { Spinner } from "@gorth-com/primitive/pattern/spinner";
 
 const initialParams = { from: "demo-page" };
 const initialBody = { title: "Demo body" };
-const initialHeaders = {
-  "x-demo-client": "demo-page",
-  "x-demo-feature": "endpoint",
-};
+const initialHeaders = {};
 const initialTimeout = 10000;
 
 export default function Page() {
+  return (
+    <div className="grid min-w-0 flex-1 gap-6 p-4 md:p-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <DemoContent />
+      <ServiceHealth />
+    </div>
+  );
+}
+
+function DemoContent() {
   const {
     account,
     loading,
@@ -108,7 +116,7 @@ export default function Page() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
+    <div className="flex min-w-0 flex-col gap-6">
       {loading ? (
         <Spinner variant="infinite" size={24} />
       ) : authenticated ? (

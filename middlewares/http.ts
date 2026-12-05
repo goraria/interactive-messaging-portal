@@ -9,8 +9,8 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { configureHono } from "@gorth-com/principle/configs/hono";
 import { ZodError } from "@gorth-com/structure/cores/zod";
 import { appUrl, isProduction, rateLimitEnabled } from "@/utils/environment";
-import { createDatabaseRateLimitStore } from "@/lib/rate-limit/database-store";
-import type { ApiEnv } from "@/utils/interface";
+import { createDatabaseRateLimitStore } from "@/models/rate-limit";
+import type { Binding } from "@/modules/utils/interface";
 import type { ServiceError } from "@/utils/service";
 import { rawEnqueueBackgroundJob } from "@/services/background";
 import { rawDispatchChatEvents } from "@/models/chat-delivery";
@@ -57,7 +57,7 @@ async function deliverRealtimeEvents() {
   console.error("[background] realtime_deferred; outbox retained for recovery");
 }
 
-const background: MiddlewareHandler<ApiEnv> = async (context, next) => {
+const background: MiddlewareHandler<Binding> = async (context, next) => {
   let committed = false;
   const response = await withRealtimeMutations(
     async () => {
@@ -104,18 +104,18 @@ const background: MiddlewareHandler<ApiEnv> = async (context, next) => {
   }
 };
 
-const noStore: MiddlewareHandler<ApiEnv> = async (context, next) => {
+const noStore: MiddlewareHandler<Binding> = async (context, next) => {
   await next();
   context.header("Cache-Control", "no-store");
 };
 
-const timing: MiddlewareHandler<ApiEnv> = async (context, next) => {
+const timing: MiddlewareHandler<Binding> = async (context, next) => {
   const { header } = await withRequestTiming(next);
   context.header("Server-Timing", header);
 };
 
 // Hono's public every() combines middleware without dispatching another request.
-export const http: MiddlewareHandler<ApiEnv> = every(
+export const http: MiddlewareHandler<Binding> = every(
   timing,
   background,
   ...policies.routes.map((route) => route.handler),

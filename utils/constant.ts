@@ -1,10 +1,13 @@
 import {
+  Bolt,
+  LayoutDashboard,
+  Globe,
+  Server,
   Users,
   Home,
   LogIn,
   KeySquare,
   BadgeCheck,
-  Bolt,
   Inbox,
   ArchiveX,
   Shield,
@@ -15,6 +18,7 @@ import {
   Info,
   SmilePlus,
 } from "@gorth-com/primitive/cores/lucide";
+import { secondary, serviceSettingsNavigation, tertiary } from "@/utils/settings-navigation";
 
 export const appGlobal = {
   name: "GorCer",
@@ -87,21 +91,10 @@ export const messageSidebar = {
     { title: "Inbox", url: "#inbox", icon: Inbox, isActive: true },
     { title: "Groups", url: "#group", icon: Users },
     { title: "Archived", url: "#archived", icon: ArchiveX },
-    { title: "Notifications", url: "/setting/notification", icon: Bolt },
+    { title: "Notifications", url: "/settings/notification", icon: Bolt },
     { title: "Plans", url: "/billing", icon: BadgeCheck },
   ],
-  navDropdown: [
-    {
-      title: "Account",
-      url: "/account",
-      icon: BadgeCheck,
-    },
-    {
-      title: "Settings",
-      url: "/setting",
-      icon: Bolt,
-    },
-  ],
+  navDropdown: tertiary,
   navSignal: [
     {
       title: "Sign In",
@@ -198,30 +191,6 @@ export const infoSidebar = {
   ],
 };
 
-export const settingSidebar = {
-  user: visitor,
-  route: "/",
-  role: "main",
-  brand: { name: appGlobal.name, logo: "/brand/sidebar.svg" },
-  navMain: [
-    { title: "Chat", url: "/chat", icon: Inbox },
-    { title: "Account", url: "/account", icon: BadgeCheck },
-    { title: "Notification", url: "/setting/notification", icon: Bolt },
-    { title: "Billing", url: "/billing", icon: AppWindow },
-    { title: "Privacy", url: "/privacy", icon: Shield },
-  ],
-  navSecondary: [],
-  projects: [],
-  navDropdown: [
-    { title: "Account", url: "/account", icon: BadgeCheck },
-    { title: "Chat", url: "/chat", icon: Inbox },
-  ],
-  navSignal: [
-    { title: "Sign In", url: "/sign-in", icon: LogIn },
-    { title: "Sign Up", url: "/sign-up", icon: KeySquare },
-  ],
-};
-
 export const sharedNavbar = {
   user: visitor,
   navMain: [
@@ -245,7 +214,7 @@ export const sharedNavbar = {
     },
     {
       title: "Settings",
-      url: "/setting",
+      url: "/settings",
       icon: Bolt,
       isActive: true,
     },
@@ -258,18 +227,7 @@ export const sharedNavbar = {
       isActive: true,
     },
   ],
-  navDropdown: [
-    {
-      title: "Account",
-      url: "/account",
-      icon: BadgeCheck,
-    },
-    {
-      title: "Settings",
-      url: "/setting",
-      icon: Bolt,
-    },
-  ],
+  navDropdown: tertiary,
   navSignal: [
     {
       title: "Sign In",
@@ -282,4 +240,31 @@ export const sharedNavbar = {
       icon: KeySquare,
     },
   ],
+};
+
+export const dashboardSidebar = {
+  brand: { name: appGlobal.name, logo: "/brand/sidebar.svg" },
+  navSecondary: secondary,
+  navDropdown: tertiary,
+  navSignal: [],
+  projects: [],
+};
+
+export const roleSidebars = {
+  user: { ...dashboardSidebar, navMain: [{ title: "Dashboard", url: "/user", icon: LayoutDashboard }] },
+  vice: { ...dashboardSidebar, navMain: [{ title: "Dashboard", url: "/vice", icon: LayoutDashboard }] },
+};
+
+export const adminSidebar = {
+  ...dashboardSidebar,
+  navMain: [
+    { title: "Administration", url: "/admin", icon: LayoutDashboard },
+    { title: "External origins", url: "/admin/external-origin", icon: Globe },
+    { title: "Services", url: "/admin/service", icon: Server },
+  ],
+};
+
+export const settingsSidebar = {
+  ...dashboardSidebar,
+  navMain: [{ title: "General", url: "/settings", icon: Bolt }, ...serviceSettingsNavigation],
 };

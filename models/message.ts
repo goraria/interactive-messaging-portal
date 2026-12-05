@@ -1,9 +1,10 @@
 import "server-only"
 import { createHash } from "node:crypto"
-import { sql } from "drizzle-orm"
+import { and, asc, count as sqlCount, desc, eq, exists, gt, gte, inArray, isNull, max, or, sql } from "drizzle-orm"
+import { messagesTable as messages, conversationsTable as conversations, conversationMembersTable as members, messageAttachmentsTable as attachments, messageReactionsTable as reactions, messageReceiptsTable as receipts, chatEventsTable as events, userTable as users } from "@/database/schema"
 import { getDatabase } from "@/database"
-import { rawAppendChatEvent, rawChatRows, rawCheckConversationAccess, rawCheckMessageAccess, type ChatTransaction } from "@/models/index"
-import { chatMessageDetailsProjection, type ChatMessageRecord, type chatPageSchema, type sendChatMessageSchema } from "@/schemas/chat-domain"
+import { rawAppendChatEvent, rawChatRows, rawChatMessageFields, rawCheckConversationAccess, rawCheckMessageAccess, type ChatTransaction } from "@/models/index"
+import { type ChatMessageRecord, type chatPageSchema, type sendChatMessageSchema } from "@/schemas/chat-domain"
 import { type z } from "@gorth-com/structure/cores/zod"
 import { readChatCursor, writeChatCursor } from "@/utils/chat-policy"
 import { createServiceError } from "@/utils/service"
@@ -14,14 +15,21 @@ import { rawChatPlatformRequest } from "@/services/chat-platform"
 export async function rawGetChatMessage(
   messageId: string,
   userId: string,
-  tx = getDatabase() as Pick<ChatTransaction, "execute">,
+  tx = getDatabase() as Pick<ChatTransaction, "select">,
 ) {
   const [result] = await rawChatRows<ChatMessageRecord>(
-    sql`SELECT ${chatMessageDetailsProjection} FROM message m LEFT JOIN "user" u ON u.id=m.sender_id JOIN conversation_member cm ON cm.conversation_id=m.conversation_id AND cm.user_id=${userId}::uuid AND cm.left_at IS NULL WHERE m.id=${messageId}::uuid AND m.created_at>=cm.joined_at`,
-    tx,
+    tx.select(rawChatMessageFields(tx)).from(messages).leftJoin(users, eq(users.id, messages.senderId))
+      .innerJoin(members, and(eq(members.conversationId, messages.conversationId), eq(members.userId, userId), isNull(members.leftAt)))
+      .where(and(eq(messages.id, messageId), gte(messages.createdAt, members.joinedAt))),
   );
   if (!result) throw createServiceError(404, "message_not_found");
   return result;
+}
+
+export function rawGetChatAttachmentById(id: string) {
+  return rawChatRows(getDatabase().select({ id: attachments.id, message_id: attachments.messageId, media_asset_id: attachments.mediaAssetId,
+    file_name: attachments.fileName, file_url: attachments.fileUrl, mime_type: attachments.mimeType, size_bytes: attachments.sizeBytes, metadata: attachments.metadata, created_at: attachments.createdAt,
+  }).from(attachments).where(eq(attachments.id, id)));
 }
 export async function rawListChatMessages(
   conversationId: string,
@@ -30,7 +38,7 @@ export async function rawListChatMessages(
 ) {
   await rawCheckConversationAccess(getDatabase(), conversationId, userId);
   const [watermark] = await rawChatRows<{ cursor: string }>(
-    sql`SELECT COALESCE(max(sequence),0)::text AS cursor FROM chat_event WHERE conversation_id=${conversationId}::uuid`,
+    getDatabase().select({ cursor: sql<string>`coalesce(${max(events.sequence)},0)::text` }).from(events).where(eq(events.conversationId, conversationId)),
   );
   let cursor;
   try {
@@ -40,11 +48,13 @@ export async function rawListChatMessages(
   }
   const rows = await rawChatRows<
     ChatMessageRecord & { cursorCreatedAt: string }
-  >(sql`SELECT ${chatMessageDetailsProjection},to_char(m.created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorCreatedAt" FROM message m LEFT JOIN "user" u ON u.id=m.sender_id JOIN conversation_member cm ON cm.conversation_id=m.conversation_id AND cm.user_id=${userId}::uuid AND cm.left_at IS NULL
-    WHERE m.conversation_id=${conversationId}::uuid AND m.created_at>=cm.joined_at
-    ${cursor ? sql`AND (m.created_at,m.id)<(${cursor.createdAt}::timestamp,${cursor.id}::uuid)` : sql``}
-    ${input.q ? sql`AND m.deleted_at IS NULL AND position(lower(${input.q}) in lower(m.content))>0` : sql``}
-    ORDER BY m.created_at DESC,m.id DESC LIMIT ${input.limit + 1}`);
+  >(getDatabase().select({ ...rawChatMessageFields(getDatabase()), cursorCreatedAt: sql<string>`to_char(${messages.createdAt},'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')` })
+    .from(messages).leftJoin(users, eq(users.id, messages.senderId))
+    .innerJoin(members, and(eq(members.conversationId, messages.conversationId), eq(members.userId, userId), isNull(members.leftAt)))
+    .where(and(eq(messages.conversationId, conversationId), gte(messages.createdAt, members.joinedAt),
+      cursor ? sql`(${messages.createdAt},${messages.id}) < (${cursor.createdAt}::timestamp,${cursor.id}::uuid)` : undefined,
+      input.q ? and(isNull(messages.deletedAt), sql`position(lower(${input.q}) in lower(${messages.content}))>0`) : undefined,
+    )).orderBy(desc(messages.createdAt), desc(messages.id)).limit(input.limit + 1));
   const hasMore = rows.length > input.limit;
   const data = rows.slice(0, input.limit).reverse();
   return {
@@ -74,7 +84,7 @@ export async function rawSendChatMessage(
     .digest("hex");
   await rawCheckConversationAccess(getDatabase(), conversationId, userId);
   const [prior] = await rawChatRows(
-    sql`SELECT id,metadata FROM message WHERE conversation_id=${conversationId}::uuid AND sender_id=${userId}::uuid AND client_message_id=${input.clientMessageId}::uuid`,
+    getDatabase().select({ id: messages.id, metadata: messages.metadata }).from(messages).where(and(eq(messages.conversationId, conversationId), eq(messages.senderId, userId), eq(messages.clientMessageId, input.clientMessageId))),
   );
   if (prior) {
     if (
@@ -91,13 +101,10 @@ export async function rawSendChatMessage(
     ),
   );
   return getDatabase().transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtextextended(${"chat-send:" + userId},0))`,
-    );
+    await tx.select({ lock: sql`pg_advisory_xact_lock(hashtextextended(${"chat-send:" + userId},0))` }).from(sql`(values (1)) as lock_scope(value)`);
     await rawCheckConversationAccess(tx, conversationId, userId, true);
     const [existing] = await rawChatRows(
-      sql`SELECT id,metadata FROM message WHERE conversation_id=${conversationId}::uuid AND sender_id=${userId}::uuid AND client_message_id=${input.clientMessageId}::uuid`,
-      tx,
+      tx.select({ id: messages.id, metadata: messages.metadata }).from(messages).where(and(eq(messages.conversationId, conversationId), eq(messages.senderId, userId), eq(messages.clientMessageId, input.clientMessageId))),
     );
     if (existing) {
       if (
@@ -108,33 +115,23 @@ export async function rawSendChatMessage(
       return rawGetChatMessage(String(existing.id), userId, tx);
     }
     const [count] = await rawChatRows(
-      sql`SELECT count(*)::int AS n FROM message WHERE sender_id=${userId}::uuid AND created_at>now()-interval '1 minute'`,
-      tx,
+      tx.select({ n: sqlCount() }).from(messages).where(and(eq(messages.senderId, userId), gt(messages.createdAt, sql`now()-interval '1 minute'`))),
     );
     if (Number(count?.n) >= 30)
       throw createServiceError(429, "message_rate_limit");
     if (assetIds.length) {
       const bound = await rawChatRows(
-        sql`SELECT id FROM message_attachment WHERE media_asset_id IN (${sql.join(
-          assetIds.map((id) => sql`${id}::uuid`),
-          sql`,`,
-        )}) LIMIT 1`,
-        tx,
+        tx.select({ id: attachments.id }).from(attachments).where(inArray(attachments.mediaAssetId, assetIds)).limit(1),
       );
       if (bound.length) throw createServiceError(409, "asset_already_bound");
     }
     const [message] = await rawChatRows<{ id: string }>(
-      sql`INSERT INTO message(conversation_id,sender_id,content,type,client_message_id,metadata) VALUES(${conversationId}::uuid,${userId}::uuid,${input.content},${assets.length ? "file" : "text"}::message_type_enum,${input.clientMessageId}::uuid,${JSON.stringify({ requestFingerprint: fingerprint })}::jsonb) RETURNING id`,
-      tx,
+      tx.insert(messages).values({ conversationId, senderId: userId, content: input.content, type: assets.length ? "file" : "text", clientMessageId: input.clientMessageId, metadata: { requestFingerprint: fingerprint } }).returning({ id: messages.id }),
     );
     if (!message) throw createServiceError(500, "message_create_failed");
     for (const asset of assets)
-      await tx.execute(
-        sql`INSERT INTO message_attachment(message_id,media_asset_id,file_name,file_url,mime_type,size_bytes) VALUES(${message.id}::uuid,${asset.id}::uuid,${asset.filename},'',${asset.contentType},${String(asset.size)})`,
-      );
-    await tx.execute(
-      sql`UPDATE conversation SET updated_at=now() WHERE id=${conversationId}::uuid`,
-    );
+      await tx.insert(attachments).values({ messageId: message.id, mediaAssetId: asset.id, fileName: asset.filename, fileUrl: "", mimeType: asset.contentType, sizeBytes: String(asset.size) });
+    await tx.update(conversations).set({ updatedAt: sql`now()` }).where(eq(conversations.id, conversationId));
     await rawAppendChatEvent(
       tx,
       conversationId,
@@ -157,8 +154,7 @@ export async function rawEditChatMessage(
       throw createServiceError(403, "message_owner_required");
     if (message.deleted_at) throw createServiceError(409, "message_deleted");
     const [updated] = await rawChatRows(
-      sql`UPDATE message SET content=${content},version=version+1,edited_at=now(),updated_at=now() WHERE id=${id}::uuid AND version=${version} RETURNING id`,
-      tx,
+      tx.update(messages).set({ content, version: sql`${messages.version}+1`, editedAt: sql`now()`, updatedAt: sql`now()` }).where(and(eq(messages.id, id), eq(messages.version, version))).returning({ id: messages.id }),
     );
     if (!updated) throw createServiceError(409, "message_version_conflict");
     await rawAppendChatEvent(
@@ -177,9 +173,7 @@ export async function rawDeleteChatMessage(id: string, userId: string) {
     if (message.sender_id !== userId)
       throw createServiceError(403, "message_owner_required");
     if (!message.deleted_at) {
-      await tx.execute(
-        sql`UPDATE message SET content='',metadata='{}',deleted_at=now(),updated_at=now(),version=version+1 WHERE id=${id}::uuid`,
-      );
+      await tx.update(messages).set({ content: "", metadata: {}, deletedAt: sql`now()`, updatedAt: sql`now()`, version: sql`${messages.version}+1` }).where(eq(messages.id, id));
       await rawAppendChatEvent(
         tx,
         String(message.conversation_id),
@@ -201,13 +195,9 @@ export async function rawReactChatMessage(
     const { message } = await rawCheckMessageAccess(id, userId, tx, true);
     if (message.deleted_at) throw createServiceError(409, "message_deleted");
     if (remove)
-      await tx.execute(
-        sql`DELETE FROM message_reaction WHERE message_id=${id}::uuid AND user_id=${userId}::uuid AND emoji=${emoji}`,
-      );
+      await tx.delete(reactions).where(and(eq(reactions.messageId, id), eq(reactions.userId, userId), eq(reactions.emoji, emoji)));
     else
-      await tx.execute(
-        sql`INSERT INTO message_reaction(message_id,user_id,emoji) VALUES(${id}::uuid,${userId}::uuid,${emoji}) ON CONFLICT DO NOTHING`,
-      );
+      await tx.insert(reactions).values({ messageId: id, userId, emoji }).onConflictDoNothing();
     await rawAppendChatEvent(
       tx,
       String(message.conversation_id),
@@ -234,12 +224,15 @@ export async function rawAcknowledgeChatMessage(
       true,
       false,
     );
-    await tx.execute(sql`INSERT INTO message_receipt(message_id,user_id,status,delivered_at,read_at) VALUES(${id}::uuid,${userId}::uuid,${status}::message_delivery_status_enum,now(),CASE WHEN ${status === "read"} THEN now() ELSE NULL END)
-      ON CONFLICT(message_id,user_id) DO UPDATE SET status=CASE WHEN message_receipt.status='read' THEN 'read'::message_delivery_status_enum ELSE EXCLUDED.status END,delivered_at=COALESCE(message_receipt.delivered_at,now()),read_at=COALESCE(message_receipt.read_at,EXCLUDED.read_at),updated_at=now()`);
+    await tx.insert(receipts).values({ messageId: id, userId, status, deliveredAt: sql`now()`, readAt: status === "read" ? sql`now()` : null })
+      .onConflictDoUpdate({ target: [receipts.messageId, receipts.userId], set: {
+        status: sql`case when ${receipts.status}='read' then 'read'::message_delivery_status_enum else excluded.status end`,
+        deliveredAt: sql`coalesce(${receipts.deliveredAt},now())`, readAt: sql`coalesce(${receipts.readAt},excluded.read_at)`, updatedAt: sql`now()`,
+      } });
     if (status === "read")
-      await tx.execute(
-        sql`UPDATE conversation_member cm SET last_read_message_id=${id}::uuid,updated_at=now() WHERE cm.conversation_id=${message.conversation_id}::uuid AND cm.user_id=${userId}::uuid AND (cm.last_read_message_id IS NULL OR (SELECT (m.created_at,m.id)<(${message.created_at}::timestamp,${id}::uuid) FROM message m WHERE m.id=cm.last_read_message_id AND m.conversation_id=cm.conversation_id))`,
-      );
+      await tx.update(members).set({ lastReadMessageId: id, updatedAt: sql`now()` }).where(and(eq(members.conversationId, String(message.conversation_id)), eq(members.userId, userId),
+        or(isNull(members.lastReadMessageId), exists(tx.select({ id: messages.id }).from(messages).where(and(eq(messages.id, members.lastReadMessageId), eq(messages.conversationId, members.conversationId),
+          sql`(${messages.createdAt},${messages.id}) < (${message.created_at}::timestamp,${id}::uuid)`))))));
     await rawAppendChatEvent(
       tx,
       String(message.conversation_id),
@@ -261,7 +254,8 @@ export async function rawReplayChatEvents(
     userId,
   );
   return rawChatRows(
-    sql`SELECT sequence::text,id,type,entity_id AS "entityId",created_at AS "createdAt" FROM chat_event WHERE conversation_id=${conversationId}::uuid AND sequence>${after}::bigint AND created_at>=${member.joined_at} ORDER BY sequence LIMIT 100`,
+    getDatabase().select({ sequence: sql<string>`${events.sequence}::text`, id: events.id, type: events.type, entityId: events.entityId, createdAt: events.createdAt })
+      .from(events).where(and(eq(events.conversationId, conversationId), gt(events.sequence, BigInt(after)), gte(events.createdAt, member.joined_at))).orderBy(asc(events.sequence)).limit(100),
   );
 }
 
@@ -286,10 +280,11 @@ export async function rawSearchChatMessages(
   )
   if (!result.data.length) return []
   const allowed = await rawChatRows<{ id: string }>(
-    sql`SELECT m.id FROM message m JOIN conversation_member cm ON cm.conversation_id=m.conversation_id AND cm.user_id=${userId}::uuid AND cm.left_at IS NULL WHERE m.conversation_id=${conversationId}::uuid AND m.created_at>=cm.joined_at AND m.deleted_at IS NULL AND m.id IN (${sql.join(
-      result.data.map((row) => sql`${row.resourceId}::uuid`),
-      sql`,`
-    )}) AND position(lower(${query}) in lower(m.content))>0 ORDER BY m.created_at DESC,m.id DESC LIMIT ${limit}`
+    getDatabase().select({ id: messages.id }).from(messages)
+      .innerJoin(members, and(eq(members.conversationId, messages.conversationId), eq(members.userId, userId), isNull(members.leftAt)))
+      .where(and(eq(messages.conversationId, conversationId), gte(messages.createdAt, members.joinedAt), isNull(messages.deletedAt),
+        inArray(messages.id, result.data.map((row) => row.resourceId)), sql`position(lower(${query}) in lower(${messages.content}))>0`))
+      .orderBy(desc(messages.createdAt), desc(messages.id)).limit(limit)
   )
   return Promise.all(allowed.map((row) => rawGetChatMessage(row.id, userId)))
 }

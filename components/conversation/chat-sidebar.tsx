@@ -18,6 +18,7 @@ import {
 } from "@gorth-com/primitive/custom/sidebar";
 import { Button } from "@gorth-com/primitive/custom/button";
 import { Label } from "@gorth-com/primitive/default/label";
+import { Skeleton } from "@gorth-com/primitive/default/skeleton";
 import { Switch } from "@gorth-com/primitive/default/switch";
 import {
   Command as CommandRoot,
@@ -275,7 +276,18 @@ export function ChatSidebar({
             <SidebarGroup className="min-w-0 overflow-hidden p-2">
               <SidebarGroupContent className="max-w-full min-w-0 overflow-hidden">
                 {conversationsLoading ? (
-                  <ConversationState loading />
+                  <>
+                    <span className="sr-only" role="status">
+                      Loading conversations…
+                    </span>
+                    <SidebarMenu aria-hidden="true">
+                      {Array.from({ length: 16 }, (_, index) => (
+                        <SidebarMenuItem key={index}>
+                          <Skeleton className="h-14 w-full rounded-md group-data-[collapsible=icon]:size-9" />
+                        </SidebarMenuItem>
+                      ))}
+                    </SidebarMenu>
+                  </>
                 ) : conversationsError ? (
                   <ConversationState
                     icon={TriangleAlert}

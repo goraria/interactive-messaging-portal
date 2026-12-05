@@ -1,5 +1,4 @@
-import type { Context } from "hono";
-import type { ApiEnv } from "@/utils/interface";
+import type { Event } from "@/modules/utils/interface";
 import { createUserSchema, updateUserSchema } from "@/schemas/chat";
 import {
   rawCreateUser as createUserServices,
@@ -18,7 +17,7 @@ import {
   parseBody,
   parseListLimit,
 } from "@/utils/controller";
-export async function actListUsers(context: Context<ApiEnv>) {
+export async function actListUsers(context: Event) {
   try {
     return context.json(
       { data: await listUsersServices(parseListLimit(context)) },
@@ -28,7 +27,7 @@ export async function actListUsers(context: Context<ApiEnv>) {
     throw error;
   }
 }
-export async function actGetCurrentUser(context: Context<ApiEnv>) {
+export async function actGetCurrentUser(context: Event) {
   try {
     const authUser = getVerifiedUser(context);
     if (!authUser) return context.json({ error: "unauthorized" }, 401);
@@ -40,7 +39,7 @@ export async function actGetCurrentUser(context: Context<ApiEnv>) {
     throw error;
   }
 }
-export async function actCreateUser(context: Context<ApiEnv>) {
+export async function actCreateUser(context: Event) {
   try {
     assertControllerAccess(isAdmin(context));
     return context.json(
@@ -55,7 +54,7 @@ export async function actCreateUser(context: Context<ApiEnv>) {
     throw error;
   }
 }
-export async function actGetUser(context: Context<ApiEnv>) {
+export async function actGetUser(context: Event) {
   try {
     return context.json(
       { data: await getUserServices(getParam(context, "id")) },
@@ -65,7 +64,7 @@ export async function actGetUser(context: Context<ApiEnv>) {
     throw error;
   }
 }
-export async function actUpdateUser(context: Context<ApiEnv>) {
+export async function actUpdateUser(context: Event) {
   try {
     const authUser = getVerifiedUser(context);
     if (!authUser) return context.json({ error: "unauthorized" }, 401);
@@ -86,7 +85,7 @@ export async function actUpdateUser(context: Context<ApiEnv>) {
     throw error;
   }
 }
-export async function actDeleteUser(context: Context<ApiEnv>) {
+export async function actDeleteUser(context: Event) {
   try {
     const authUser = getVerifiedUser(context);
     if (!authUser) return context.json({ error: "unauthorized" }, 401);

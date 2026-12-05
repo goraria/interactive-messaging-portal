@@ -1,5 +1,5 @@
 "use client"
-import { caller } from "@/utils/caller"
+import { fetcher } from "@/utils/fetcher"
 export interface ChatPreference {
   notificationType: string
   channel: string
@@ -7,7 +7,7 @@ export interface ChatPreference {
   mutedUntil: string | null
 }
 export async function chatNotificationPreferences() {
-  return caller<ChatPreference[]>({
+  return fetcher<ChatPreference[]>({
     url: "/external/notification/preference",
     baseURL: null,
     cache: "no-store",
@@ -18,7 +18,7 @@ export async function setChatNotificationPreference(
   enabled: boolean
 ) {
   for (const type of ["*", "chat.message"])
-    await caller({
+    await fetcher({
       url: "/external/notification/preference",
       baseURL: null,
       method: "PUT",

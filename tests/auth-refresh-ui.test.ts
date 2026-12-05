@@ -18,9 +18,9 @@ const fixture = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/lib/auth/client", () => ({
+  sessionRetry: { reset: vi.fn() },
   authClient: { useSession: () => fixture.state },
 }));
-vi.mock("@/lib/auth/client/retry", () => ({ resetCallerAuthentication: vi.fn() }));
 vi.mock("@gorth-com/primitive/cores/tanstack/query", () => ({
   useMutation: vi.fn(),
   useQueryClient: vi.fn(),

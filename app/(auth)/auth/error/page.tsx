@@ -1,41 +1,27 @@
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@gorth-com/primitive/default/card";
+"use client";
 
-export default async function Page({
+import { use } from "react";
+import { Lock } from "@gorth-com/primitive/cores/lucide";
+import MiscellaneousLayout from "@gorth-com/primitive/layouts/miscellaneous";
+
+export default function AuthErrorPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error: string }>;
+  searchParams: Promise<{ error?: string | string[]; error_description?: string | string[] }>;
 }) {
-  const params = await searchParams;
+  const { error, error_description } = use(searchParams);
+  const detail = (Array.isArray(error_description) ? error_description[0] : error_description)?.trim();
+  const code = (Array.isArray(error) ? error[0] : error)?.trim();
 
   return (
-    <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">
-      <div className="w-full max-w-sm">
-        <div className="flex flex-col gap-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-2xl">
-                Sorry, something went wrong.
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {params?.error ? (
-                <p className="text-sm text-muted-foreground">
-                  Code error: {params.error}
-                </p>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  An unspecified error occurred.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+    <div className="[&_p]:max-w-prose [&_p]:px-6 [&_p]:wrap-anywhere">
+      <MiscellaneousLayout
+        name={401}
+        icon={Lock}
+        color="text-professional-danger"
+        title="Unable to sign in"
+        description={[detail || code || "Please return and try again.", detail ? (code ?? "") : ""]}
+      />
     </div>
   );
 }

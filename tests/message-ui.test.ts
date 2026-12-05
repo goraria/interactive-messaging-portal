@@ -164,7 +164,7 @@ it("gates call history, limits signaling to an active call, and keeps the shared
   expect(read("components/conversation/incoming-call.tsx")).not.toContain(
     "setInterval",
   );
-  const broadcast = read("components/conversation/broadcast.tsx");
+  const broadcast = read("components/form/broadcast.tsx");
   expect(broadcast).toContain(
     'from "@gorth-com/primitive/custom/message-scroller"',
   );

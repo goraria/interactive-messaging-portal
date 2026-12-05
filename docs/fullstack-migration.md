@@ -51,7 +51,7 @@ Move the former server's **same session secret** to `NEXT_SESSION_SECRET` when
 retaining sessions. Seven independent `NEXT_OAUTH_*_AUDIENCE` variables configure
 Notify, Resource, Discovery, Payment, Billing, Media and Insight (empty values are
 not requested). There is no `NEXT_OAUTH_RESOURCES` aggregate.
-`NEXT_OAUTH_AUDIENCE=http://localhost:3030` now identifies local Chat. The SSO
+`NEXT_PUBLIC_APP_URL=http://localhost:3030` now identifies local Chat. The SSO
 resource and its client link were migrated from the retired 5050 registration,
 preserving Chat's existing scopes and policy; other apps were not changed.
 Production uses its separately registered HTTPS audience. No schema change or

@@ -6,6 +6,7 @@ import { actForwardPlatform } from "@/controllers/platform";
 import { internalRoutes } from "@/routes/internal";
 import { socketRoutes } from "@/routes/socket";
 import { metadataRoutes } from "@/routes/shared";
+import { serviceHealthRoutes } from "@/routes/service-health";
 
 const router = new Hono();
 router.route("/external/socket", socketRoutes);
@@ -13,20 +14,12 @@ router.use(http);
 router.onError(httpError);
 router.notFound(httpNotFound);
 router.use(httpMethods(router));
+router.route("/", serviceHealthRoutes);
 router.route("/external", metadataRoutes);
 router.route("/external", internalRoutes);
 router.on(
   ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
-  [
-    "/external/resource/*",
-    "/external/discovery/*",
-    "/external/notification/*",
-    "/external/payment/*",
-    "/external/billing/*",
-    "/external/media/*",
-    "/external/insight/*",
-    "/external/commerce/*",
-  ],
+  "/external/:endpoint/*",
   requireAppSession(),
   actForwardPlatform,
 );

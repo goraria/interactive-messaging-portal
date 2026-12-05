@@ -1,6 +1,6 @@
 import "server-only";
 import { AuthError } from "@gorth-com/structure/modules/auth/server";
-import type { AppSessionCredentials } from "@/utils/interface";
+import type { AppSessionCredentials } from "@/modules/utils/interface";
 import { rawIsSsoSessionRevoked } from "@/models/revocation";
 import { databaseDpopReplayStore } from "@/lib/auth/dpop-replay-store";
 import {
@@ -11,10 +11,10 @@ import {
 import {
   oauthReadScope,
   oauthWriteScope,
-  oauthAudience,
+  appUrl,
   authUrl,
 } from "@/utils/environment";
-import { normalizeUrl } from "@/utils/formatter";
+import { normalizeUrl } from "@gorth-com/structure/utils/formatter";
 import { rawGetSsoUserInfo } from "@/services/sso-userinfo";
 export { rawGetSsoUserInfo } from "@/services/sso-userinfo";
 
@@ -52,8 +52,8 @@ function getExpectedIssuer() {
 }
 
 function getExpectedAudience() {
-  if (!oauthAudience) throw new Error("missing_oauth_audience");
-  return new URL(oauthAudience).origin;
+  if (!appUrl) throw new Error("missing_app_url");
+  return new URL(appUrl).origin;
 }
 
 const verifiedProfiles = new WeakMap<

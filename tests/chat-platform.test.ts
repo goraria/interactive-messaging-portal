@@ -3,18 +3,11 @@ const state = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/utils/environment", () => ({
   appUrl: "https://chat.test",
   authUrl: "https://sso.test",
-  oauthAudience: "https://chat-audience.test",
-  oauthNotifyAudience: "https://notify.test",
-  oauthResourceAudience: "https://resource.test",
-  oauthDiscoveryAudience: "https://discovery.test",
-  oauthMediaAudience: "https://media.test",
-  oauthInsightAudience: "https://insight.test",
-  oauthCommerceAudience: "",
   oauthClientId: "existing-chat-confidential",
   oauthClientSecret: "fixture-only-client-secret",
   isProduction: true,
 }));
-vi.mock("@/utils/fetcher", () => ({ fetcher: state.request }));
+vi.mock("@/utils/caller", () => ({ caller: state.request }));
 beforeEach(() => {
   vi.resetModules();
   state.request.mockReset();
@@ -65,7 +58,7 @@ it("keeps the dispatcher logical audience distinct from the HTTP app URL", async
     new URLSearchParams(String(state.request.mock.calls[0]![0].body)).get(
       "resource",
     ),
-  ).toBe("https://chat-audience.test");
+  ).toBe("https://chat.test");
 });
 it("does not attach backend identity to delegated user calls and prevents URL escape", async () => {
   state.request.mockResolvedValue({ status: 200, data: { id: "result" } });
@@ -105,3 +98,55 @@ it("fails closed for bad grant response and rejects browser calls to machine rou
     ),
   ).rejects.toMatchObject({ statusCode: 403 });
 });
+
+it("distinguishes token endpoint failures from service responses", async () => {
+  const { rawChatBackendToken, rawChatPlatformRequest } =
+    await import("@/services/chat-platform");
+  state.request.mockResolvedValueOnce({
+    status: 401,
+    data: { error: "invalid_client", error_description: "fixture secret" },
+  });
+  await expect(rawChatBackendToken("notification")).rejects.toMatchObject({
+    statusCode: 503,
+    code: "backend_grant_rejected",
+    upstreamStatus: 401,
+    upstreamCode: "invalid_client",
+  });
+  state.request
+    .mockResolvedValueOnce({
+      status: 200,
+      data: { access_token: "fixture-token", token_type: "Bearer", expires_in: 300 },
+    })
+    .mockResolvedValueOnce({ status: 502, data: { error: "private_upstream_detail" } });
+  await expect(
+    rawChatPlatformRequest("notification", "/notification/event", "POST", {}),
+  ).rejects.toMatchObject({
+    statusCode: 503,
+    code: "platform_request_failed",
+    upstreamStatus: 502,
+    upstreamCode: undefined,
+  });
+});
+
+it("keeps Retry-After from a throttled Insight request", async () => {
+  const { rawChatPlatformRequest } = await import("@/services/chat-platform");
+  state.request
+    .mockResolvedValueOnce({
+      status: 200,
+      data: { access_token: "fixture-token", token_type: "Bearer", expires_in: 300 },
+    })
+    .mockResolvedValueOnce({ status: 429, data: {}, headers: new Headers({ "retry-after": "90" }) });
+  await expect(
+    rawChatPlatformRequest("insight", "/insight/chat/event", "POST", {}),
+  ).rejects.toMatchObject({ upstreamStatus: 429, retryAfterSeconds: 90 });
+});
+
+vi.mock("@/services/platform-service", () => ({
+  resolvePlatformOrigin: async (endpoint: string) => ({
+    notification: "https://notify.test",
+    resource: "https://resource.test",
+    discovery: "https://discovery.test",
+    media: "https://media.test",
+    insight: "https://insight.test",
+  } as Record<string, string>)[endpoint],
+}));

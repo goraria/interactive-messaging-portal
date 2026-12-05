@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { Broadcast } from "@/components/conversation/broadcast";
+import { Broadcast } from "@/components/form/broadcast";
 import { useUser } from "@/hooks/use-user";
 import type { ChatMessage } from "@/hooks/use-conversation";
 

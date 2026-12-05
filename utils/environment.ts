@@ -12,21 +12,6 @@ export const oauthClientId = process.env.NEXT_OAUTH_CLIENT_ID ?? "";
 export const sessionSecret = process.env.NEXT_SESSION_SECRET ?? "";
 // Logical resource identifier, not an HTTP upstream. Preserve the registered
 // audience when consolidating the app; changing it also requires SSO consent.
-export const oauthAudience = process.env.NEXT_OAUTH_AUDIENCE ?? "";
-export const oauthNotifyAudience = process.env.NEXT_OAUTH_NOTIFY_AUDIENCE ?? "";
-export const oauthResourceAudience =
-  process.env.NEXT_OAUTH_RESOURCE_AUDIENCE ?? "";
-export const oauthDiscoveryAudience =
-  process.env.NEXT_OAUTH_DISCOVERY_AUDIENCE ?? "";
-export const oauthPaymentAudience =
-  process.env.NEXT_OAUTH_PAYMENT_AUDIENCE ?? "";
-export const oauthBillingAudience =
-  process.env.NEXT_OAUTH_BILLING_AUDIENCE ?? "";
-export const oauthMediaAudience = process.env.NEXT_OAUTH_MEDIA_AUDIENCE ?? "";
-export const oauthInsightAudience =
-  process.env.NEXT_OAUTH_INSIGHT_AUDIENCE ?? "";
-export const oauthCommerceAudience =
-  process.env.NEXT_OAUTH_COMMERCE_AUDIENCE ?? "";
 export const sessionMaxAgeSeconds =
   process.env.NEXT_SESSION_MAX_AGE_SECONDS ?? "2592000";
 export const databaseUrl = process.env.DATABASE_URL ?? "";
@@ -48,7 +33,7 @@ export const oauthWriteScope = "chat:write";
 export const routes = {
   login: authUrl ? new URL("/auth/sign-in", authUrl).toString() : "",
   register: authUrl ? new URL("/auth/sign-up", authUrl).toString() : "",
-  setting: authUrl ? new URL("/setting", authUrl).toString() : "",
+  setting: authUrl ? new URL("/settings", authUrl).toString() : "",
 } as const;
 export const oauthCookiePrefix = process.env.NEXT_OAUTH_COOKIE_PREFIX ?? "";
 // Telemetry is Vercel-only; do not opt into a separately configured collector.

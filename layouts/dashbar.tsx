@@ -17,6 +17,7 @@ import { NavUser } from "@gorth-com/primitive/modules/dashboard";
 import { NotificationMenu } from "@/components/notification/notification-menu";
 import { useAuth } from "@/hooks/use-auth";
 import { useUser } from "@/hooks/use-user";
+import { tertiary } from "@/utils/settings-navigation";
 import { visitor } from "@/utils/constant";
 
 interface DashbarProps {
@@ -35,7 +36,7 @@ export function Dashbar({ onSidebarToggle }: DashbarProps) {
       mode="dashboard"
       user={user ?? visitor}
       auth={{ loading, authenticated, login, register, logout }}
-      nav={{ main: [], secondary: [] }}
+      nav={{ main: tertiary, secondary: [] }}
       right={
         <>
           <NotificationMenu enabled={authenticated} />
@@ -48,7 +49,7 @@ export function Dashbar({ onSidebarToggle }: DashbarProps) {
             align="end"
             size="icon"
             auth={{ loading, authenticated, login, register, logout }}
-            nav={{ main: [], secondary: [] }}
+            nav={{ main: tertiary, secondary: [] }}
           />
         </>
       }

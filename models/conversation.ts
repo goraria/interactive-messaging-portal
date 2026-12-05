@@ -1,34 +1,55 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { and, asc, count as sqlCount, desc, eq, exists, gte, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { conversationsTable as conversations, conversationMembersTable as members, messagesTable as messages, chatBlocksTable as blocks, chatCallsTable as calls, chatEventsTable as events, userTable as users } from "@/database/schema";
 import { getDatabase } from "@/database";
-import { rawAppendChatEvent, rawChatRows, rawCheckConversationAccess, rawRequireChatManager } from "@/models/index"
+import { rawAppendChatEvent, rawChatRows, rawChatFields, rawChatMessageFields, rawCheckConversationAccess, rawRequireChatManager } from "@/models/index"
 import { canManageMember } from "@/utils/chat-policy";
 import { formatChatConversation } from "@/utils/formatter";
 import { createServiceError } from "@/utils/service";
 import {
-  chatMessageProjection,
   type ChatMembership,
   type startConversationSchema,
 } from "@/schemas/chat-domain";
 import type { z } from "@gorth-com/structure/cores/zod";
+
+const summary = { id: conversations.id, slug: conversations.slug, type: conversations.type, title: conversations.title,
+  createdById: conversations.createdById, metadata: conversations.metadata, archivedAt: conversations.archivedAt,
+  createdAt: conversations.createdAt, updatedAt: conversations.updatedAt };
+
+export function rawReadChatSignalMembership(conversationId: string, userId: string) {
+  const db = getDatabase();
+  const latest = db.select({ sequence: events.sequence }).from(events).where(and(eq(events.conversationId, members.conversationId), gte(events.createdAt, members.joinedAt))).orderBy(desc(events.sequence)).limit(1);
+  return db.select({ sequence: sql<string>`coalesce((${latest}),0)::text` }).from(members).innerJoin(users, eq(users.id, members.userId))
+    .where(and(eq(members.conversationId, conversationId), eq(members.userId, userId), isNull(members.leftAt), eq(users.status, "active"), isNull(users.deletedAt),
+      or(isNull(users.bannedAt), lte(users.banExpires, sql`now()`))));
+}
 
 export async function rawListChatConversations(
   userId: string,
   limit: number,
   onlyId?: string,
 ) {
+  const db = getDatabase();
+  const cm = alias(members, "viewer_membership"), read = alias(messages, "last_read_message");
+  const people = db.select({ value: sql`json_agg(json_build_object('id',${users.id},'externalUserId',${users.externalUserId},'name',${users.name},'email',${users.email},'image',${users.image},'status',${users.status},'metadata',${users.metadata},'lastSeenAt',to_char(timezone('UTC',${users.lastSeenAt}),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'syncedAt',to_char(timezone('UTC',${users.syncedAt}),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'createdAt',to_char(timezone('UTC',${users.createdAt}),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'updatedAt',to_char(timezone('UTC',${users.updatedAt}),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))` })
+    .from(members).innerJoin(users, eq(users.id, members.userId)).where(and(eq(members.conversationId, conversations.id), isNull(members.leftAt)));
+  const last = db.select(rawChatMessageFields(db, false)).from(messages).leftJoin(users, eq(users.id, messages.senderId))
+    .where(and(eq(messages.conversationId, conversations.id), gte(messages.createdAt, cm.joinedAt)))
+    .orderBy(desc(messages.createdAt), desc(messages.id)).limit(1).as("last_message");
+  const latest = db.select({ value: sql`row_to_json(${sql.identifier("last_message")})` }).from(last);
+  const unread = db.select({ n: sqlCount() }).from(messages).where(and(eq(messages.conversationId, conversations.id),
+    sql`${messages.senderId}<>${userId}::uuid`, isNull(messages.deletedAt), gte(messages.createdAt, cm.joinedAt),
+    or(isNull(cm.lastReadMessageId), exists(db.select({ id: read.id }).from(read).where(and(eq(read.id, cm.lastReadMessageId), eq(read.conversationId, conversations.id),
+      sql`(${messages.createdAt},${messages.id}) > (${read.createdAt},${read.id})`))))));
   const rows = await rawChatRows<{
     id: string;
     unreadCount: number;
-  }>(sql`SELECT c.id,c.slug,c.type,c.title,c.created_by_id AS "createdById",c.metadata,c.archived_at AS "archivedAt",c.created_at AS "createdAt",c.updated_at AS "updatedAt",
-    cm.role, cm.muted_until AS "mutedUntil",
-    COALESCE((SELECT json_agg(json_build_object('id',u.id,'externalUserId',u.external_user_id,'name',u.name,'email',u.email,'image',u.image,'status',u.status,'metadata',u.metadata,'lastSeenAt',to_char(timezone('UTC',u.last_seen_at),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'syncedAt',to_char(timezone('UTC',u.synced_at),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'createdAt',to_char(timezone('UTC',u.created_at),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'updatedAt',to_char(timezone('UTC',u.updated_at),'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))) FROM conversation_member m JOIN "user" u ON u.id=m.user_id WHERE m.conversation_id=c.id AND m.left_at IS NULL),'[]'::json) AS members,
-    (SELECT row_to_json(x) FROM (SELECT ${chatMessageProjection} FROM message m LEFT JOIN "user" u ON u.id=m.sender_id WHERE m.conversation_id=c.id AND m.created_at>=cm.joined_at ORDER BY m.created_at DESC,m.id DESC LIMIT 1)x) AS "lastMessage",
-    (SELECT count(*)::int FROM message m WHERE m.conversation_id=c.id AND m.sender_id<>${userId}::uuid AND m.deleted_at IS NULL AND m.created_at >= cm.joined_at AND (cm.last_read_message_id IS NULL OR (m.created_at,m.id) > (SELECT r.created_at,r.id FROM message r WHERE r.id=cm.last_read_message_id AND r.conversation_id=c.id))) AS "unreadCount"
-    FROM conversation c JOIN conversation_member cm ON cm.conversation_id=c.id AND cm.user_id=${userId}::uuid AND cm.left_at IS NULL
-    ${onlyId ? sql`WHERE c.id=${onlyId}::uuid` : sql``}
-    ORDER BY c.updated_at DESC,c.id DESC LIMIT ${limit}`);
+  }>(db.select({ ...summary, role: cm.role, mutedUntil: cm.mutedUntil,
+    members: sql`coalesce((${people}),'[]'::json)`, lastMessage: sql`(${latest})`, unreadCount: sql<number>`(${unread})::int`,
+  }).from(conversations).innerJoin(cm, and(eq(cm.conversationId, conversations.id), eq(cm.userId, userId), isNull(cm.leftAt)))
+    .where(onlyId ? eq(conversations.id, onlyId) : undefined).orderBy(desc(conversations.updatedAt), desc(conversations.id)).limit(limit));
   return rows.map(formatChatConversation);
 }
 export async function rawGetChatConversation(id: string, userId: string) {
@@ -52,57 +73,36 @@ export async function rawStartChatConversation(
   if (input.type === "direct" && participants.length !== 2)
     throw createServiceError(400, "direct_requires_two_members");
   return getDatabase().transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtextextended(${"chat-conversation:" + userId},0))`,
+    await tx.select({ lock: sql`pg_advisory_xact_lock(hashtextextended(${"chat-conversation:" + userId},0))` }).from(sql`(values (1)) as lock_scope(value)`);
+    await tx.select({ lock: sql`pg_advisory_xact_lock(hashtextextended(${participants.join(":")},0))` }).from(sql`(values (1)) as lock_scope(value)`);
+    const participantsFound = await rawChatRows(
+      tx.select({ id: users.id }).from(users).where(and(inArray(users.id, participants), eq(users.status, "active"))),
     );
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtextextended(${participants.join(":")},0))`,
-    );
-    const users = await rawChatRows(
-      sql`SELECT id FROM "user" WHERE id IN (${sql.join(
-        participants.map((id) => sql`${id}::uuid`),
-        sql`,`,
-      )}) AND status='active'`,
-      tx,
-    );
-    if (users.length !== participants.length)
+    if (participantsFound.length !== participants.length)
       throw createServiceError(400, "invalid_participant");
     const [blocked] = await rawChatRows(
-      sql`SELECT 1 FROM chat_block WHERE (user_id=${userId}::uuid AND target_id IN (${sql.join(
-        participants.map((id) => sql`${id}::uuid`),
-        sql`,`,
-      )})) OR (target_id=${userId}::uuid AND user_id IN (${sql.join(
-        participants.map((id) => sql`${id}::uuid`),
-        sql`,`,
-      )})) LIMIT 1`,
-      tx,
+      tx.select({ id: blocks.userId }).from(blocks).where(or(and(eq(blocks.userId, userId), inArray(blocks.targetId, participants)), and(eq(blocks.targetId, userId), inArray(blocks.userId, participants)))).limit(1),
     );
     if (blocked) throw createServiceError(403, "communication_blocked");
     if (input.type === "direct") {
       const [existing] = await rawChatRows(
-        sql`SELECT c.id,c.slug,c.type,c.title,c.created_by_id AS "createdById",c.metadata,c.archived_at AS "archivedAt",c.created_at AS "createdAt",c.updated_at AS "updatedAt" FROM conversation c JOIN conversation_member cm ON cm.conversation_id=c.id WHERE c.type='direct' AND cm.left_at IS NULL GROUP BY c.id HAVING count(*)=2 AND bool_and(cm.user_id IN (${sql.join(
-          participants.map((id) => sql`${id}::uuid`),
-          sql`,`,
-        )})) LIMIT 1`,
-        tx,
+        tx.select(summary).from(conversations).innerJoin(members, eq(members.conversationId, conversations.id))
+          .where(and(eq(conversations.type, "direct"), isNull(members.leftAt))).groupBy(conversations.id)
+          .having(and(eq(sqlCount(), 2), sql`bool_and(${inArray(members.userId, participants)})`)).limit(1),
       );
       if (existing) return formatChatConversation(existing);
     }
     const [count] = await rawChatRows(
-      sql`SELECT count(*)::int AS value FROM conversation WHERE created_by_id=${userId}::uuid AND created_at>now()-interval '1 minute'`,
-      tx,
+      tx.select({ value: sqlCount() }).from(conversations).where(and(eq(conversations.createdById, userId), gt(conversations.createdAt, sql`now()-interval '1 minute'`))),
     );
     if (Number(count?.value) >= 5)
       throw createServiceError(429, "conversation_rate_limit");
     const id = randomUUID();
     const [conversation] = await rawChatRows(
-      sql`INSERT INTO conversation(id,slug,type,title,created_by_id) VALUES(${id}::uuid,${"conversation-" + id},${input.type}::conversation_type_enum,${input.title ?? null},${userId}::uuid) RETURNING id,slug,type,title,created_by_id AS "createdById",metadata,archived_at AS "archivedAt",created_at AS "createdAt",updated_at AS "updatedAt"`,
-      tx,
+      tx.insert(conversations).values({ id, slug: "conversation-" + id, type: input.type, title: input.title ?? null, createdById: userId }).returning(summary),
     );
     for (const participant of participants)
-      await tx.execute(
-        sql`INSERT INTO conversation_member(conversation_id,user_id,role) VALUES(${id}::uuid,${participant}::uuid,${participant === userId ? "owner" : "member"}::conversation_member_role_enum)`,
-      );
+      await tx.insert(members).values({ conversationId: id, userId: participant, role: participant === userId ? "owner" : "member" });
     await rawAppendChatEvent(tx, id, userId, "conversation.created", id);
     if (!conversation)
       throw createServiceError(500, "conversation_create_failed");
@@ -128,13 +128,13 @@ export async function rawChangeChatConversation(
       throw createServiceError(403, "owner_required");
     // Archive, rather than cascading away messages/reports. Content deletion is explicit.
     const [result] = await rawChatRows(
-      sql`UPDATE conversation SET title=COALESCE(${input.title ?? null},title),archived_at=CASE WHEN ${input.remove || input.archived === true} THEN now() WHEN ${input.archived === false} THEN NULL ELSE archived_at END,updated_at=now() WHERE id=${id}::uuid RETURNING id`,
-      tx,
+      tx.update(conversations).set({ ...(input.title != null ? { title: input.title } : {}),
+        ...(input.remove || input.archived === true ? { archivedAt: sql`now()` } : input.archived === false ? { archivedAt: null } : {}),
+        updatedAt: sql`now()`,
+      }).where(eq(conversations.id, id)).returning({ id: conversations.id }),
     );
     if (input.remove || input.archived)
-      await tx.execute(
-        sql`UPDATE chat_call SET state='ended',ended_at=now() WHERE conversation_id=${id}::uuid AND state IN ('ringing','active')`,
-      );
+      await tx.update(calls).set({ state: "ended", endedAt: sql`now()` }).where(and(eq(calls.conversationId, id), inArray(calls.state, ["ringing", "active"])));
     await rawAppendChatEvent(tx, id, userId, "conversation.updated", id);
     return result;
   });
@@ -142,7 +142,8 @@ export async function rawChangeChatConversation(
 export async function rawListChatMembers(id: string, userId: string) {
   await rawCheckConversationAccess(getDatabase(), id, userId);
   return rawChatRows(
-    sql`SELECT cm.user_id AS "userId",cm.role,cm.left_at AS "leftAt",cm.joined_at AS "joinedAt",u.name FROM conversation_member cm JOIN "user" u ON u.id=cm.user_id WHERE cm.conversation_id=${id}::uuid ORDER BY cm.joined_at,cm.user_id`,
+    getDatabase().select({ userId: members.userId, role: members.role, leftAt: members.leftAt, joinedAt: members.joinedAt, name: users.name })
+      .from(members).innerJoin(users, eq(users.id, members.userId)).where(eq(members.conversationId, id)).orderBy(asc(members.joinedAt), asc(members.userId)),
   );
 }
 export async function rawArchiveChatConversation(
@@ -170,8 +171,7 @@ export async function rawChangeChatMember(
     if (conversation.type === "direct")
       throw createServiceError(409, "direct_members_are_fixed");
     const [existing] = await rawChatRows<ChatMembership>(
-      sql`SELECT * FROM conversation_member WHERE conversation_id=${id}::uuid AND user_id=${target}::uuid AND left_at IS NULL`,
-      tx,
+      tx.select(rawChatFields(members)).from(members).where(and(eq(members.conversationId, id), eq(members.userId, target), isNull(members.leftAt))),
     );
     const selfLeave = operation === "remove" && actor === target;
     if (
@@ -191,40 +191,32 @@ export async function rawChangeChatMember(
       if (role === "owner")
         throw createServiceError(409, "use_ownership_transfer");
       const [user] = await rawChatRows(
-        sql`SELECT id FROM "user" WHERE id=${target}::uuid AND status='active'`,
-        tx,
+        tx.select({ id: users.id }).from(users).where(and(eq(users.id, target), eq(users.status, "active"))),
       );
       if (!user) throw createServiceError(404, "user_not_found");
       const [blocked] = await rawChatRows(
-        sql`SELECT 1 FROM chat_block WHERE (user_id=${target}::uuid AND target_id=${actor}::uuid) OR (user_id=${actor}::uuid AND target_id=${target}::uuid)`,
-        tx,
+        tx.select({ id: blocks.userId }).from(blocks).where(or(and(eq(blocks.userId, target), eq(blocks.targetId, actor)), and(eq(blocks.userId, actor), eq(blocks.targetId, target)))),
       );
       if (blocked) throw createServiceError(403, "communication_blocked");
       const [count] = await rawChatRows(
-        sql`SELECT count(*)::int AS n FROM conversation_member WHERE conversation_id=${id}::uuid AND left_at IS NULL`,
-        tx,
+        tx.select({ n: sqlCount() }).from(members).where(and(eq(members.conversationId, id), isNull(members.leftAt))),
       );
       if (!existing && Number(count?.n) >= 100)
         throw createServiceError(409, "member_limit");
-      await tx.execute(
-        sql`INSERT INTO conversation_member(conversation_id,user_id,role) VALUES(${id}::uuid,${target}::uuid,${role}::conversation_member_role_enum) ON CONFLICT(conversation_id,user_id) DO UPDATE SET role=EXCLUDED.role,joined_at=CASE WHEN conversation_member.left_at IS NULL THEN conversation_member.joined_at ELSE now() END,left_at=NULL,last_read_message_id=NULL,updated_at=now()`,
-      );
+      await tx.insert(members).values({ conversationId: id, userId: target, role }).onConflictDoUpdate({ target: [members.conversationId, members.userId], set: {
+        role, joinedAt: sql`case when ${members.leftAt} is null then ${members.joinedAt} else now() end`, leftAt: null, lastReadMessageId: null, updatedAt: sql`now()`,
+      } });
     } else {
       if (!existing) throw createServiceError(404, "member_not_found");
       if (role === "owner" && operation === "role") {
         if (member.role !== "owner" || target === actor)
           throw createServiceError(403, "ownership_transfer_forbidden");
-        await tx.execute(
-          sql`UPDATE conversation_member SET role='admin' WHERE conversation_id=${id}::uuid AND user_id=${actor}::uuid`,
-        );
+        await tx.update(members).set({ role: "admin" }).where(and(eq(members.conversationId, id), eq(members.userId, actor)));
       }
-      await tx.execute(
-        sql`UPDATE conversation_member SET role=CASE WHEN ${operation === "role"} THEN ${role}::conversation_member_role_enum ELSE role END,left_at=CASE WHEN ${operation === "remove"} THEN now() ELSE left_at END,updated_at=now() WHERE conversation_id=${id}::uuid AND user_id=${target}::uuid`,
-      );
+      await tx.update(members).set({ ...(operation === "role" ? { role } : {}), ...(operation === "remove" ? { leftAt: sql`now()` } : {}), updatedAt: sql`now()` })
+        .where(and(eq(members.conversationId, id), eq(members.userId, target)));
     }
-    await tx.execute(
-      sql`UPDATE chat_call SET state='ended',ended_at=now() WHERE conversation_id=${id}::uuid AND state IN ('ringing','active')`,
-    );
+    await tx.update(calls).set({ state: "ended", endedAt: sql`now()` }).where(and(eq(calls.conversationId, id), inArray(calls.state, ["ringing", "active"])));
     await rawAppendChatEvent(tx, id, actor, "member.updated", target);
     return {
       conversationId: id,
@@ -241,9 +233,7 @@ export async function rawSetChatMute(
 ) {
   return getDatabase().transaction(async (tx) => {
     await rawCheckConversationAccess(tx, id, userId, true, true, false);
-    await tx.execute(
-      sql`UPDATE conversation_member SET muted_until=${until?.toISOString() ?? null}::timestamptz,updated_at=now() WHERE conversation_id=${id}::uuid AND user_id=${userId}::uuid`,
-    );
+    await tx.update(members).set({ mutedUntil: until, updatedAt: sql`now()` }).where(and(eq(members.conversationId, id), eq(members.userId, userId)));
     return { mutedUntil: until };
   });
 }
@@ -254,21 +244,18 @@ export async function rawSetChatBlock(
 ) {
   if (actor === target) throw createServiceError(400, "cannot_block_self");
   return getDatabase().transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT c.id FROM conversation c WHERE EXISTS(SELECT 1 FROM conversation_member m WHERE m.conversation_id=c.id AND m.user_id=${actor}::uuid AND m.left_at IS NULL) AND EXISTS(SELECT 1 FROM conversation_member m WHERE m.conversation_id=c.id AND m.user_id=${target}::uuid AND m.left_at IS NULL) ORDER BY c.id FOR UPDATE`,
-    );
+    await tx.select({ id: conversations.id }).from(conversations).where(and(
+      exists(tx.select({ id: members.userId }).from(members).where(and(eq(members.conversationId, conversations.id), eq(members.userId, actor), isNull(members.leftAt)))),
+      exists(tx.select({ id: members.userId }).from(members).where(and(eq(members.conversationId, conversations.id), eq(members.userId, target), isNull(members.leftAt)))),
+    )).orderBy(asc(conversations.id)).for("update");
     if (blocked)
-      await tx.execute(
-        sql`INSERT INTO chat_block(user_id,target_id) VALUES(${actor}::uuid,${target}::uuid) ON CONFLICT DO NOTHING`,
-      );
+      await tx.insert(blocks).values({ userId: actor, targetId: target }).onConflictDoNothing();
     else
-      await tx.execute(
-        sql`DELETE FROM chat_block WHERE user_id=${actor}::uuid AND target_id=${target}::uuid`,
-      );
+      await tx.delete(blocks).where(and(eq(blocks.userId, actor), eq(blocks.targetId, target)));
     if (blocked)
-      await tx.execute(
-        sql`UPDATE chat_call SET state='ended',ended_at=now() WHERE state IN ('ringing','active') AND ((caller_id=${actor}::uuid AND callee_id=${target}::uuid) OR (caller_id=${target}::uuid AND callee_id=${actor}::uuid))`,
-      );
+      await tx.update(calls).set({ state: "ended", endedAt: sql`now()` }).where(and(inArray(calls.state, ["ringing", "active"]), or(
+        and(eq(calls.callerId, actor), eq(calls.calleeId, target)), and(eq(calls.callerId, target), eq(calls.calleeId, actor)),
+      )));
     return { blocked, targetId: target };
   });
 }

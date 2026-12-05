@@ -1,5 +1,4 @@
-import type { Context } from "hono";
-import type { ApiEnv } from "@/utils/interface";
+import type { Event } from "@/modules/utils/interface";
 import { getVerifiedUser, getParam, parseBody } from "@/utils/controller";
 import { rawGetCurrentUserRow } from "@/models/user";
 import { rawReadAppCredentials } from "@/models/session";
@@ -47,22 +46,22 @@ import { rawReportChatMessage as reportChatMessageServices } from "@/services/ch
 import { rawArchiveChatConversation as archiveChatConversationServices } from "@/models/conversation";
 import { measureRequest } from "@/utils/server/timing";
 
-async function actor(context: Context<ApiEnv>) {
+async function actor(context: Event) {
   const auth = getVerifiedUser(context);
   if (!auth) throw createServiceError(401, "unauthorized");
   return measureRequest("actor", () => rawGetCurrentUserRow(auth));
 }
-async function delegatedToken(context: Context<ApiEnv>) {
+async function delegatedToken(context: Event) {
   const bearer = context.req.header("authorization");
   if (bearer?.startsWith("Bearer ")) return bearer.slice(7);
   const credentials = await rawReadAppCredentials(context.req.raw.headers);
   if (!credentials) throw createServiceError(401, "unauthorized");
   return credentials.credentials.accessToken;
 }
-function id(context: Context<ApiEnv>, name = "id") {
+function id(context: Event, name = "id") {
   return schema.chatId.parse(getParam(context, name));
 }
-export async function actListChatConversations(context: Context<ApiEnv>) {
+export async function actListChatConversations(context: Event) {
   const user = await actor(context);
   const query = schema.chatPageSchema.parse(context.req.query());
   return context.json(
@@ -70,14 +69,14 @@ export async function actListChatConversations(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actGetChatConversation(context: Context<ApiEnv>) {
+export async function actGetChatConversation(context: Event) {
   const user = await actor(context);
   return context.json(
     { data: await getChatConversationServices(id(context), user.id) },
     200,
   );
 }
-export async function actStartChatConversation(context: Context<ApiEnv>) {
+export async function actStartChatConversation(context: Event) {
   const user = await actor(context);
   return context.json(
     {
@@ -89,7 +88,7 @@ export async function actStartChatConversation(context: Context<ApiEnv>) {
     201,
   );
 }
-export async function actChangeChatConversation(context: Context<ApiEnv>) {
+export async function actChangeChatConversation(context: Event) {
   const user = await actor(context);
   return context.json(
     {
@@ -102,7 +101,7 @@ export async function actChangeChatConversation(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actArchiveChatConversation(context: Context<ApiEnv>) {
+export async function actArchiveChatConversation(context: Event) {
   const user = await actor(context);
   return context.json(
     {
@@ -111,14 +110,14 @@ export async function actArchiveChatConversation(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actListChatMembers(context: Context<ApiEnv>) {
+export async function actListChatMembers(context: Event) {
   const user = await actor(context);
   return context.json(
     { data: await listChatMembersServices(id(context), user.id) },
     200,
   );
 }
-export async function actChangeChatMember(context: Context<ApiEnv>) {
+export async function actChangeChatMember(context: Event) {
   const user = await actor(context);
   const operation =
     context.req.method === "POST"
@@ -148,7 +147,7 @@ export async function actChangeChatMember(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actSetChatMute(context: Context<ApiEnv>) {
+export async function actSetChatMute(context: Event) {
   const user = await actor(context);
   const input = await parseBody(schema.memberPreferencesSchema, context);
   return context.json(
@@ -156,7 +155,7 @@ export async function actSetChatMute(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actSetChatBlock(context: Context<ApiEnv>) {
+export async function actSetChatBlock(context: Event) {
   const user = await actor(context);
   return context.json(
     {
@@ -169,7 +168,7 @@ export async function actSetChatBlock(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actListChatMessages(context: Context<ApiEnv>) {
+export async function actListChatMessages(context: Event) {
   const user = await actor(context);
   return context.json(
     await listChatMessagesServices(
@@ -180,14 +179,14 @@ export async function actListChatMessages(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actGetChatMessage(context: Context<ApiEnv>) {
+export async function actGetChatMessage(context: Event) {
   const user = await actor(context);
   return context.json(
     { data: await getChatMessageServices(id(context), user.id) },
     200,
   );
 }
-export async function actSendChatMessage(context: Context<ApiEnv>) {
+export async function actSendChatMessage(context: Event) {
   const user = await actor(context);
   return context.json(
     {
@@ -201,7 +200,7 @@ export async function actSendChatMessage(context: Context<ApiEnv>) {
     201,
   );
 }
-export async function actEditChatMessage(context: Context<ApiEnv>) {
+export async function actEditChatMessage(context: Event) {
   const user = await actor(context);
   const input = await parseBody(schema.editChatMessageSchema, context);
   return context.json(
@@ -216,7 +215,7 @@ export async function actEditChatMessage(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actDeleteChatMessage(context: Context<ApiEnv>) {
+export async function actDeleteChatMessage(context: Event) {
   const user = await actor(context);
   return context.json(
     {
@@ -225,7 +224,7 @@ export async function actDeleteChatMessage(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actReactChatMessage(context: Context<ApiEnv>) {
+export async function actReactChatMessage(context: Event) {
   const user = await actor(context);
   const input = await parseBody(schema.reactionInputSchema, context);
   return context.json(
@@ -240,7 +239,7 @@ export async function actReactChatMessage(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actAcknowledgeChatMessage(context: Context<ApiEnv>) {
+export async function actAcknowledgeChatMessage(context: Event) {
   const user = await actor(context);
   const input = await parseBody(schema.receiptInputSchema, context);
   return context.json(
@@ -254,7 +253,7 @@ export async function actAcknowledgeChatMessage(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actReplayChatEvents(context: Context<ApiEnv>) {
+export async function actReplayChatEvents(context: Event) {
   const user = await actor(context);
   const cursor = schema.signalCursorSchema.parse(context.req.query());
   return context.json(
@@ -264,7 +263,7 @@ export async function actReplayChatEvents(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actCreateChatUpload(context: Context<ApiEnv>) {
+export async function actCreateChatUpload(context: Event) {
   const user = await actor(context);
   return context.json(
     {
@@ -278,7 +277,7 @@ export async function actCreateChatUpload(context: Context<ApiEnv>) {
     201,
   );
 }
-export async function actFinishChatUpload(context: Context<ApiEnv>) {
+export async function actFinishChatUpload(context: Event) {
   const user = await actor(context);
   return context.json(
     {
@@ -293,7 +292,7 @@ export async function actFinishChatUpload(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actDownloadChatAttachment(context: Context<ApiEnv>) {
+export async function actDownloadChatAttachment(context: Event) {
   const user = await actor(context);
   const result = await downloadChatAttachmentServices(
     id(context, "attachmentId"),
@@ -302,18 +301,18 @@ export async function actDownloadChatAttachment(context: Context<ApiEnv>) {
   context.header("Referrer-Policy", "no-referrer");
   return context.redirect(result.url, 307);
 }
-export async function actListChatCalls(context: Context<ApiEnv>) {
+export async function actListChatCalls(context: Event) {
   const user = await actor(context);
   return context.json(
     { data: await listChatCallsServices(id(context), user.id) },
     200,
   );
 }
-export async function actIncomingChatCalls(context: Context<ApiEnv>) {
+export async function actIncomingChatCalls(context: Event) {
   const user = await actor(context);
   return context.json({ data: await incomingChatCallsServices(user.id) }, 200);
 }
-export async function actStartChatCall(context: Context<ApiEnv>) {
+export async function actStartChatCall(context: Event) {
   const user = await actor(context);
   const input = await parseBody(schema.callStartSchema, context);
   return context.json(
@@ -328,7 +327,7 @@ export async function actStartChatCall(context: Context<ApiEnv>) {
     201,
   );
 }
-export async function actSignalChatCall(context: Context<ApiEnv>) {
+export async function actSignalChatCall(context: Event) {
   const user = await actor(context);
   return context.json(
     {
@@ -341,7 +340,7 @@ export async function actSignalChatCall(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actListChatSignals(context: Context<ApiEnv>) {
+export async function actListChatSignals(context: Event) {
   const user = await actor(context);
   const cursor = schema.signalCursorSchema.parse(context.req.query());
   return context.json(
@@ -349,13 +348,13 @@ export async function actListChatSignals(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actChatIceConfiguration(context: Context<ApiEnv>) {
+export async function actChatIceConfiguration(context: Event) {
   return context.json({ data: chatIceConfigurationServices() }, 200);
 }
-export async function actDispatchChatEvents(context: Context<ApiEnv>) {
+export async function actDispatchChatEvents(context: Event) {
   return context.json(await dispatchChatEventsServices(), 200);
 }
-export async function actRetryChatDelivery(context: Context<ApiEnv>) {
+export async function actRetryChatDelivery(context: Event) {
   const user = await actor(context);
   return context.json(
     {
@@ -368,13 +367,13 @@ export async function actRetryChatDelivery(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actChatStorageCredential(context: Context<ApiEnv>) {
+export async function actChatStorageCredential(context: Event) {
   const input = await parseBody(schema.storageRequestSchema, context);
   context.header("Cache-Control", "private, no-store");
   context.header("Pragma", "no-cache");
   return context.json(chatStorageCredentialServices(input.bucketName), 200);
 }
-export async function actReportChatMessage(context: Context<ApiEnv>) {
+export async function actReportChatMessage(context: Event) {
   const user = await actor(context);
   const input = await parseBody(schema.reportInputSchema, context);
   return context.json(
@@ -389,7 +388,7 @@ export async function actReportChatMessage(context: Context<ApiEnv>) {
     201,
   );
 }
-export async function actSearchChatMessages(context: Context<ApiEnv>) {
+export async function actSearchChatMessages(context: Event) {
   const user = await actor(context);
   const input = schema.chatPageSchema.parse(context.req.query());
   return context.json(
@@ -404,7 +403,7 @@ export async function actSearchChatMessages(context: Context<ApiEnv>) {
     200,
   );
 }
-export async function actChatDeliveryStatus(context: Context<ApiEnv>) {
+export async function actChatDeliveryStatus(context: Event) {
   const user = await actor(context);
   return context.json(
     { data: await chatDeliveryStatusServices(id(context), user.id) },

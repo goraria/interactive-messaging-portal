@@ -22,13 +22,17 @@ export function ConversationState({
 }: ConversationStateProps) {
   return (
     <div
+      role={loading ? "status" : undefined}
       className={cn(
         "flex min-h-40 w-full flex-col items-center justify-center gap-3 p-6 text-center",
         className,
       )}
     >
       {loading ? (
-        <Spinner variant="infinite" size={32} />
+        <>
+          <Spinner aria-hidden="true" variant="infinite" size={32} />
+          <span className="sr-only">Loading…</span>
+        </>
       ) : Icon ? (
         <span className="bg-muted flex size-12 items-center justify-center rounded-md">
           <Icon className="size-5" />

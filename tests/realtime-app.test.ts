@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { WSEvents, UpgradeWebSocket, WSContext } from "hono/ws";
 import { WSContext as SocketContext } from "hono/ws";
 import type { MiddlewareHandler } from "hono";
-import type { ApiEnv } from "@/utils/interface";
+import type { Binding } from "@/modules/utils/interface";
 const state = vi.hoisted(() => ({
   auth: vi.fn(),
   signal: vi.fn(),
@@ -40,7 +40,7 @@ beforeEach(() => {
     (async (c) => {
       handlers.push(factory(c));
       return new Response(null);
-    }) as MiddlewareHandler<ApiEnv>) as UpgradeWebSocket;
+    }) as MiddlewareHandler<Binding>) as UpgradeWebSocket;
 });
 const request = (
   origin: string | null = "https://chat.example",

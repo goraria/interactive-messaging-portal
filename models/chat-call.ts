@@ -1,11 +1,16 @@
 import "server-only";
-import { sql } from "drizzle-orm";
+import { and, asc, count as sqlCount, desc, eq, gt, inArray, isNull, lt, ne, notExists, or, sql } from "drizzle-orm";
+import { chatCallsTable as calls, chatSignalsTable as signals, chatBlocksTable as blocks, conversationMembersTable as members } from "@/database/schema";
 import { getDatabase } from "@/database";
-import { rawChatRows, rawCheckConversationAccess, rawAppendChatEvent } from "@/models/index"
+import { rawChatRows, rawChatFields, rawCheckConversationAccess, rawAppendChatEvent } from "@/models/index"
 import { createServiceError } from "@/utils/service";
 import { chatIceServersJson } from "@/utils/environment";
 import type { callSignalSchema } from "@/schemas/chat-domain";
 import type { z } from "@gorth-com/structure/cores/zod";
+
+const callSummary = { id: calls.id, conversationId: calls.conversationId, callerId: calls.callerId,
+  calleeId: calls.calleeId, kind: calls.kind, state: calls.state, expiresAt: calls.expiresAt,
+  createdAt: calls.createdAt, endedAt: calls.endedAt };
 
 export async function rawListChatCalls(
   conversationId: string,
@@ -13,7 +18,8 @@ export async function rawListChatCalls(
 ) {
   await rawCheckConversationAccess(getDatabase(), conversationId, userId);
   return rawChatRows(
-    sql`SELECT id,conversation_id AS "conversationId",caller_id AS "callerId",callee_id AS "calleeId",kind,state,expires_at AS "expiresAt",created_at AS "createdAt",ended_at AS "endedAt" FROM chat_call WHERE conversation_id=${conversationId}::uuid AND (caller_id=${userId}::uuid OR callee_id=${userId}::uuid) ORDER BY created_at DESC,id DESC LIMIT 30`,
+    getDatabase().select(callSummary).from(calls).where(and(eq(calls.conversationId, conversationId),
+      or(eq(calls.callerId, userId), eq(calls.calleeId, userId)))).orderBy(desc(calls.createdAt), desc(calls.id)).limit(30),
   );
 }
 export async function rawIncomingChatCalls(
@@ -21,7 +27,13 @@ export async function rawIncomingChatCalls(
   conversationId?: string,
 ) {
   return rawChatRows(
-    sql`SELECT c.id,c.conversation_id AS "conversationId",c.caller_id AS "callerId",c.callee_id AS "calleeId",c.kind,c.state,c.expires_at AS "expiresAt",c.created_at AS "createdAt",c.ended_at AS "endedAt" FROM chat_call c JOIN conversation_member m ON m.conversation_id=c.conversation_id AND m.user_id=${userId}::uuid AND m.left_at IS NULL WHERE c.callee_id=${userId}::uuid AND ${conversationId ? sql`c.conversation_id=${conversationId}::uuid` : sql`true`} AND c.state='ringing' AND c.expires_at>now() AND NOT EXISTS(SELECT 1 FROM chat_block b WHERE (b.user_id=c.caller_id AND b.target_id=c.callee_id) OR (b.target_id=c.caller_id AND b.user_id=c.callee_id)) ORDER BY c.created_at DESC LIMIT 10`,
+    getDatabase().select(callSummary).from(calls).innerJoin(members, and(eq(members.conversationId, calls.conversationId),
+      eq(members.userId, userId), isNull(members.leftAt))).where(and(eq(calls.calleeId, userId),
+      conversationId ? eq(calls.conversationId, conversationId) : undefined, eq(calls.state, "ringing"), gt(calls.expiresAt, sql`now()`),
+      notExists(getDatabase().select({ id: blocks.userId }).from(blocks).where(or(
+        and(eq(blocks.userId, calls.callerId), eq(blocks.targetId, calls.calleeId)),
+        and(eq(blocks.targetId, calls.callerId), eq(blocks.userId, calls.calleeId)),
+      ))))).orderBy(desc(calls.createdAt)).limit(10),
   );
 }
 export async function rawStartChatCall(
@@ -31,9 +43,7 @@ export async function rawStartChatCall(
   clientId: string,
 ) {
   return getDatabase().transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtextextended(${"chat-call:" + userId},0))`,
-    );
+    await tx.select({ lock: sql`pg_advisory_xact_lock(hashtextextended(${"chat-call:" + userId},0))` }).from(sql`(values (1)) as lock_scope(value)`);
     const { conversation } = await rawCheckConversationAccess(
       tx,
       conversationId,
@@ -43,8 +53,7 @@ export async function rawStartChatCall(
     if (conversation.type !== "direct")
       throw createServiceError(409, "direct_calls_only");
     const [existing] = await rawChatRows(
-      sql`SELECT * FROM chat_call WHERE caller_id=${userId}::uuid AND client_id=${clientId}::uuid`,
-      tx,
+      tx.select(rawChatFields(calls)).from(calls).where(and(eq(calls.callerId, userId), eq(calls.clientId, clientId))),
     );
     if (existing) {
       if (existing.conversation_id !== conversationId || existing.kind !== kind)
@@ -52,28 +61,23 @@ export async function rawStartChatCall(
       return { id: existing.id };
     }
     const peers = await rawChatRows(
-      sql`SELECT user_id FROM conversation_member WHERE conversation_id=${conversationId}::uuid AND left_at IS NULL AND user_id<>${userId}::uuid`,
-      tx,
+      tx.select({ user_id: members.userId }).from(members).where(and(eq(members.conversationId, conversationId), isNull(members.leftAt), ne(members.userId, userId))),
     );
     if (peers.length !== 1)
       throw createServiceError(409, "call_peer_unavailable");
-    await tx.execute(
-      sql`UPDATE chat_call SET state=CASE WHEN state='ringing' THEN 'missed' ELSE 'ended' END,ended_at=now() WHERE conversation_id=${conversationId}::uuid AND state IN ('ringing','active') AND expires_at<now()`,
-    );
+    await tx.update(calls).set({ state: sql`case when ${calls.state}='ringing' then 'missed' else 'ended' end`, endedAt: sql`now()` })
+      .where(and(eq(calls.conversationId, conversationId), inArray(calls.state, ["ringing", "active"]), lt(calls.expiresAt, sql`now()`)));
     const [live] = await rawChatRows(
-      sql`SELECT id FROM chat_call WHERE conversation_id=${conversationId}::uuid AND state IN ('ringing','active')`,
-      tx,
+      tx.select({ id: calls.id }).from(calls).where(and(eq(calls.conversationId, conversationId), inArray(calls.state, ["ringing", "active"]))),
     );
     if (live) throw createServiceError(409, "call_in_progress");
     const [recent] = await rawChatRows(
-      sql`SELECT count(*)::int AS n FROM chat_call WHERE caller_id=${userId}::uuid AND created_at>now()-interval '1 minute'`,
-      tx,
+      tx.select({ n: sqlCount() }).from(calls).where(and(eq(calls.callerId, userId), gt(calls.createdAt, sql`now()-interval '1 minute'`))),
     );
     if (Number(recent?.n) >= 5)
       throw createServiceError(429, "call_rate_limit");
     const [call] = await rawChatRows<{ id: string }>(
-      sql`INSERT INTO chat_call(conversation_id,caller_id,callee_id,client_id,kind) VALUES(${conversationId}::uuid,${userId}::uuid,${peers[0]!.user_id}::uuid,${clientId}::uuid,${kind}) RETURNING id`,
-      tx,
+      tx.insert(calls).values({ conversationId, callerId: userId, calleeId: String(peers[0]!.user_id), clientId, kind }).returning({ id: calls.id }),
     );
     if (!call) throw createServiceError(500, "call_create_failed");
     await rawAppendChatEvent(
@@ -93,8 +97,7 @@ export async function rawSignalChatCall(
 ) {
   return getDatabase().transaction(async (tx) => {
     const [call] = await rawChatRows(
-      sql`SELECT * FROM chat_call WHERE id=${callId}::uuid`,
-      tx,
+      tx.select(rawChatFields(calls)).from(calls).where(eq(calls.id, callId)),
     );
     if (!call || ![call.caller_id, call.callee_id].includes(userId))
       throw createServiceError(404, "call_not_found");
@@ -105,13 +108,11 @@ export async function rawSignalChatCall(
       true,
     );
     const [current] = await rawChatRows(
-      sql`SELECT * FROM chat_call WHERE id=${callId}::uuid FOR UPDATE`,
-      tx,
+      tx.select(rawChatFields(calls)).from(calls).where(eq(calls.id, callId)).for("update"),
     );
     if (!current) throw createServiceError(404, "call_not_found");
     const [prior] = await rawChatRows(
-      sql`SELECT kind,payload FROM chat_signal WHERE call_id=${callId}::uuid AND sender_id=${userId}::uuid AND client_id=${input.clientId}::uuid`,
-      tx,
+      tx.select({ kind: signals.kind, payload: signals.payload }).from(signals).where(and(eq(signals.callId, callId), eq(signals.senderId, userId), eq(signals.clientId, input.clientId))),
     );
     if (prior) {
       if (prior.kind !== input.kind || prior.payload !== input.payload)
@@ -133,21 +134,14 @@ export async function rawSignalChatCall(
     if (input.kind === "answer" && current.state !== "active")
       throw createServiceError(409, "call_not_accepted");
     const [count] = await rawChatRows(
-      sql`SELECT count(*)::int AS n FROM chat_signal WHERE call_id=${callId}::uuid`,
-      tx,
+      tx.select({ n: sqlCount() }).from(signals).where(eq(signals.callId, callId)),
     );
     if (Number(count?.n) >= 1000) throw createServiceError(429, "signal_limit");
-    await tx.execute(
-      sql`INSERT INTO chat_signal(call_id,sender_id,client_id,kind,payload) VALUES(${callId}::uuid,${userId}::uuid,${input.clientId}::uuid,${input.kind},${input.payload})`,
-    );
+    await tx.insert(signals).values({ callId, senderId: userId, clientId: input.clientId, kind: input.kind, payload: input.payload });
     if (input.kind === "accept")
-      await tx.execute(
-        sql`UPDATE chat_call SET state='active',expires_at=now()+interval '2 hours' WHERE id=${callId}::uuid AND state='ringing'`,
-      );
+      await tx.update(calls).set({ state: "active", expiresAt: sql`now()+interval '2 hours'` }).where(and(eq(calls.id, callId), eq(calls.state, "ringing")));
     if (["reject", "end"].includes(input.kind))
-      await tx.execute(
-        sql`UPDATE chat_call SET state=${input.kind === "reject" ? "rejected" : "ended"},ended_at=now() WHERE id=${callId}::uuid`,
-      );
+      await tx.update(calls).set({ state: input.kind === "reject" ? "rejected" : "ended", endedAt: sql`now()` }).where(eq(calls.id, callId));
     await rawAppendChatEvent(
       tx,
       String(call.conversation_id),
@@ -164,7 +158,7 @@ export async function rawListChatSignals(
   after: string,
 ) {
   const [call] = await rawChatRows(
-    sql`SELECT * FROM chat_call WHERE id=${callId}::uuid AND (caller_id=${userId}::uuid OR callee_id=${userId}::uuid)`,
+    getDatabase().select(rawChatFields(calls)).from(calls).where(and(eq(calls.id, callId), or(eq(calls.callerId, userId), eq(calls.calleeId, userId)))),
   );
   if (!call) throw createServiceError(404, "call_not_found");
   await rawCheckConversationAccess(
@@ -179,7 +173,8 @@ export async function rawListChatSignals(
   )
     return { data: [], state: "ended" };
   const data = await rawChatRows(
-    sql`SELECT sequence::text,kind,payload,sender_id AS "senderId" FROM chat_signal WHERE call_id=${callId}::uuid AND sender_id<>${userId}::uuid AND sequence>${after}::bigint ORDER BY sequence LIMIT 100`,
+    getDatabase().select({ sequence: sql<string>`${signals.sequence}::text`, kind: signals.kind, payload: signals.payload, senderId: signals.senderId })
+      .from(signals).where(and(eq(signals.callId, callId), ne(signals.senderId, userId), gt(signals.sequence, BigInt(after)))).orderBy(asc(signals.sequence)).limit(100),
   );
   return { data, state: call.state };
 }

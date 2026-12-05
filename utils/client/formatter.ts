@@ -1,12 +1,7 @@
-import type {
-  ApiErrorPayload,
-  CallerMethod,
-  CallerToastConfig,
-  EndpointFetchArgs,
-} from "@/utils/interface";
+import type { ApiErrorPayload, CallerMethod, CallerToastConfig, EndpointFetchArgs } from "@/modules/utils/interface";
 
 import { appUrl } from "@/utils/environment";
-import type { AuthUser } from "@/utils/interface";
+import type { AuthUser } from "@/modules/utils/interface";
 import { toast } from "@gorth-com/primitive/custom/toast";
 
 export function parseJsonInput(
@@ -119,14 +114,6 @@ export function getPayloadMessage(payload: unknown) {
   return typeof data.error === "string" ? data.error : null;
 }
 
-export function getStatusMessage(status: number | undefined) {
-  if (status === 401) return "Your session has expired";
-  if (status === 403)
-    return "You do not have permission to perform this action";
-  if (status === 404) return "Data not found";
-  if (status === 500) return "Internal server error";
-  return status ? "Error " + status : "Request failed";
-}
 
 export function isMutation(
   method: CallerMethod,
@@ -261,20 +248,6 @@ export function resolveInternalPath(value: unknown, fallback = "/") {
     !value.startsWith("//")
     ? value
     : fallback;
-}
-
-export function isRouteMatch(pathname: string, route: string) {
-  return pathname === route || pathname.startsWith(`${route}/`);
-}
-
-export function isPublicRoute(
-  pathname: string,
-  publicPrefixes: readonly string[],
-) {
-  return (
-    pathname === "/" ||
-    publicPrefixes.some((prefix) => isRouteMatch(pathname, prefix))
-  );
 }
 
 export function normalizeIssuer(value: string | null | undefined) {

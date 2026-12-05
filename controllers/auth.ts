@@ -1,5 +1,4 @@
-import type { Context } from "hono";
-import type { ApiEnv } from "@/utils/interface";
+import type { Event } from "@/modules/utils/interface";
 import { rawSyncUser as syncUserServices } from "@/models/user";
 import { authServer } from "@/lib/auth/server";
 import { AuthError } from "@gorth-com/structure/modules/auth/server";
@@ -8,7 +7,7 @@ import {
   rawEndSsoSessions,
 } from "@/models/revocation";
 
-export async function actSync(context: Context<ApiEnv>) {
+export async function actSync(context: Event) {
   const auth = context.get("auth");
   if (!auth?.user) {
     return context.json({ error: "unauthorized" }, 401);
@@ -28,15 +27,15 @@ export async function actSync(context: Context<ApiEnv>) {
   }
 }
 
-export function actSyncMethodNotAllowed(context: Context<ApiEnv>) {
+export function actSyncMethodNotAllowed(context: Event) {
   return context.json({ error: "method_not_allowed" }, 405, { Allow: "POST" });
 }
 
-export function actNativeAuth(context: Context<ApiEnv>) {
+export function actNativeAuth(context: Event) {
   return authServer.handler(context.req.raw);
 }
 
-export async function actBackchannelLogout(context: Context<ApiEnv>) {
+export async function actBackchannelLogout(context: Event) {
   context.header("Cache-Control", "no-store");
   try {
     if (

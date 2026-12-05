@@ -8,6 +8,7 @@
 @source "../layouts";
 @source "../providers";
 @source "../utils/client";
+@source "../utils/renderer.tsx";
 
 @layer utilities {
   .chat-shell[data-layout-width="wide"]

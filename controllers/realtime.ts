@@ -5,15 +5,14 @@ import { rawReadConversationSignal } from "@/services/realtime";
 import { rawIncomingChatCalls } from "@/models/chat-call";
 import { createRealtimeConnection } from "@/lib/realtime/connection";
 import { subscribeRealtimeInvalidation } from "@/lib/realtime/invalidation";
-import type { Context } from "hono";
-import type { ApiEnv } from "@/utils/interface";
+import type { Binding, Event } from "@/modules/utils/interface";
 import { rawCheckCurrentConversationAccess } from "@/models/index"
 import { chatId } from "@/schemas/chat-domain";
 import { rawCreateConversationToken as createConversationTokenServices } from "@/services/realtime";
 import { rawGetCurrentUserRow } from "@/models/user";
 import { getParam, getVerifiedUser } from "@/utils/controller";
 
-export async function actCreateConversationToken(context: Context<ApiEnv>) {
+export async function actCreateConversationToken(context: Event) {
   try {
     const authUser = getVerifiedUser(context);
     if (!authUser) return context.json({ error: "unauthorized" }, 401);
@@ -34,7 +33,7 @@ export function actCreateSocketHandlers<Socket>(
 ) {
   let connections = 0;
   const users = new Map<string, number>();
-  function handler(incoming = false): MiddlewareHandler<ApiEnv> {
+  function handler(incoming = false): MiddlewareHandler<Binding> {
     return async (context, next) => {
       const authUser = getVerifiedUser(context);
       if (!authUser) return context.json({ error: "unauthorized" }, 401);

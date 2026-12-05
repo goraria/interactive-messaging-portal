@@ -2,40 +2,26 @@ import "server-only";
 import type { Context } from "hono";
 import type { SessionEnv } from "@/middlewares/session";
 import {
-  oauthDiscoveryAudience,
-  oauthNotifyAudience,
-  oauthResourceAudience,
-  oauthPaymentAudience,
-  oauthBillingAudience,
-  oauthMediaAudience,
-  oauthInsightAudience,
-  oauthCommerceAudience,
   isProduction,
 } from "@/utils/environment";
-import { rawForwardRouteRequest } from "@/services/route";
+import { rawForwardRouteRequest } from "@/services/route-forwarding";
+import { platformServiceKey, resolvePlatformResource } from "@/services/platform-service";
 
 export async function actForwardPlatform(context: Context<SessionEnv>) {
   const source = new URL(context.req.url);
-  const pathname = source.pathname.slice("/external".length);
-  const domain = pathname.split("/")[1];
-  const upstream =
-    domain === "resource"
-      ? oauthResourceAudience
-      : domain === "discovery"
-        ? oauthDiscoveryAudience
-        : domain === "notification"
-          ? oauthNotifyAudience
-          : domain === "payment"
-            ? oauthPaymentAudience
-            : domain === "billing"
-              ? oauthBillingAudience
-              : domain === "media"
-                ? oauthMediaAudience
-                : domain === "insight"
-                  ? oauthInsightAudience
-                  : domain === "commerce"
-                    ? oauthCommerceAudience
-                    : "";
+  const upstreamPath = source.pathname.slice("/external".length);
+  const endpoint = upstreamPath.split("/")[1];
+  if (!endpoint || !/^[a-z][a-z0-9-]{0,63}$/.test(endpoint)) return context.notFound();
+  const resource = await resolvePlatformResource(endpoint);
+  if (resource === null) return context.notFound();
+  const canonical = endpoint === "notify" ? undefined : platformServiceKey(endpoint);
+  if (canonical && resource && canonical !== resource.key) return context.notFound();
+  if (!canonical && !resource) return context.notFound();
+  const key = resource?.key ?? canonical;
+  if (!key) return context.notFound();
+  const domain = key === "notify" ? "notification" : key;
+  const pathname = `/${domain}${upstreamPath.slice(endpoint.length + 1)}`;
+  const upstream = resource?.origin;
   if (!upstream) return context.json({ error: "service_unavailable" }, 503);
   const base = new URL(upstream);
   if (

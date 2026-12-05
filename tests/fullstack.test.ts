@@ -16,22 +16,14 @@ const fixture = vi.hoisted(() => ({
   member: vi.fn(),
 }));
 vi.mock("@/utils/environment", () => ({
+  nodeEnv: "production",
   oauthCookiePrefix: "gorth",
   appUrl: "https://chat.example.test",
-  oauthAudience: "https://chat-api.example.test",
   authUrl: "https://sso.example.test",
   oauthClientId: "chat",
   oauthClientSecret: "fixture-confidential-secret",
   sessionSecret: "fixture-only-session-key-at-least-32-bytes",
   sessionMaxAgeSeconds: "2592000",
-  oauthNotifyAudience: "https://notify.example.test",
-  oauthResourceAudience: "https://resource.example.test",
-  oauthDiscoveryAudience: "https://discovery.example.test",
-  oauthPaymentAudience: "https://payment.example.test",
-  oauthBillingAudience: "https://billing.example.test",
-  oauthMediaAudience: "https://media.example.test",
-  oauthInsightAudience: "https://insight.example.test",
-  oauthCommerceAudience: "",
   isProduction: true,
   rateLimitEnabled: false,
   databaseUrl: "",
@@ -56,7 +48,7 @@ vi.mock("@/services/sso", () => ({
   rawVerifySsoAccessTokenRequest: fixture.verify,
   rawGetVerifiedSsoUserInfo: fixture.profile,
   rawGetOAuthProtectedResourceMetadata: () => ({
-    resource: "https://chat-api.example.test",
+    resource: "https://chat.example.test",
   }),
 }));
 vi.mock("@/models/user", async (importOriginal) => ({
@@ -66,8 +58,17 @@ vi.mock("@/models/user", async (importOriginal) => ({
   rawUpdateUser: fixture.update,
   rawSyncUser: fixture.sync,
 }));
-vi.mock("@/services/route", () => ({
+vi.mock("@/services/route-forwarding", () => ({
   rawForwardRouteRequest: fixture.forward,
+}));
+vi.mock("@/services/platform-service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/services/platform-service")>(),
+  resolvePlatformResource: async (endpoint: string) => {
+    const key = endpoint === "notification" ? "notify" : endpoint;
+    if (!["notify", "resource", "discovery", "payment", "billing", "media", "insight"].includes(key))
+      return undefined;
+    return { key, origin: `https://${key}.example.test` };
+  },
 }));
 vi.mock("@/models/conversation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/models/conversation")>()),
@@ -390,17 +391,8 @@ it("distinguishes unknown endpoints and unsupported methods", async () => {
   expect(response.headers.get("allow")).toContain("POST");
 });
 
-it("keeps all seven configured service audiences separate from caller input", () => {
-  expect(getAuthConfig().resources).toEqual([
-    "https://chat-api.example.test",
-    "https://notify.example.test",
-    "https://resource.example.test",
-    "https://discovery.example.test",
-    "https://payment.example.test",
-    "https://billing.example.test",
-    "https://media.example.test",
-    "https://insight.example.test",
-  ]);
+it("keeps the application's own audience in static auth configuration", () => {
+  expect(getAuthConfig().origin).toBe("https://chat.example.test");
 });
 
 it("does not grant platform forwarding when the session store is unavailable", async () => {

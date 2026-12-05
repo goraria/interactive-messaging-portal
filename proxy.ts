@@ -28,7 +28,7 @@ export function proxy(request: NextRequest) {
   // even when a caller sends text/html or RSC headers.
   const protectedPage =
     pathname === "/billing" ||
-    ["/chat", "/account", "/setting"].some(
+    ["/chat", "/account", "/settings"].some(
       (prefix) => pathname === prefix || pathname.startsWith(prefix + "/"),
     );
   if (!navigation || !protectedPage) return NextResponse.next();

@@ -20,7 +20,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@gorth-com/primitive/default/dialog";
-import { InfoMute } from "@/components/conversation/info-mute";
+import { InfoMute } from "@/components/form/info-mute";
 import { InfoAssets } from "@/components/conversation/info-assets";
 import { cn } from "@gorth-com/primitive/cores/cn";
 import { useLayout } from "@gorth-com/primitive/providers/layout";

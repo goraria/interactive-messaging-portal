@@ -32,10 +32,10 @@ export function MessHeader({
     <header
       className={cn(
         "bg-card h-14 shrink-0",
-        variant === "sidebar" && "border-b shadow-sm",
+        variant === "sidebar" && "shadow-[inset_0_-1px_0_var(--border)]",
         variant === "floating" &&
-          "rounded-lg shadow-sm ring-1 ring-sidebar-border",
-        variant === "inset" && "border-b",
+          "rounded-lg shadow-[inset_0_-1px_0_var(--border)] ring-1 ring-sidebar-border",
+        variant === "inset" && "shadow-[inset_0_-1px_0_var(--border)]",
       )}
     >
       <div

@@ -9,7 +9,7 @@ export function showNetworkErrorToast() {
     type: "error",
     priority: "high",
     title: <span className="text-destructive">Network error</span>,
-    description: "Check your connection and reload to try again.",
+    description: "Check your network and try again.",
     actionProps: {
       children: <RotateCw className="size-4" aria-hidden="true" />,
       "aria-label": "Reload chat",

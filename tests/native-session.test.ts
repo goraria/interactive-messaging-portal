@@ -25,7 +25,7 @@ vi.mock("@/lib/auth/config", () => ({
 }));
 vi.mock("@/utils/environment", () => ({
   oauthCookiePrefix: "gorth",
-  oauthAudience: "http://localhost:3030",
+  appUrl: "http://localhost:3030",
 }));
 vi.mock("@/lib/auth/server", () => ({
   authServer: {
@@ -50,6 +50,7 @@ import {
   rawReadAppCredentials,
   rawReadAuthenticatedIdentity,
 } from "@/models/session";
+import { accountTable, sessionTable } from "@/database/auth";
 
 const incoming = new Headers({
   Cookie: "gorth.session_token=opaque.native.signature",
@@ -298,6 +299,38 @@ it("verifies a real signed access token and JWKS before a stale identity check",
   expect(mocks.userinfo).toHaveBeenCalledWith(token, { fresh: true });
   expect(mocks.update).toHaveBeenCalledOnce();
 });
+it("shares the provider token lookup for concurrent requests in the same session", async () => {
+  const currentUser = {
+    id: "local-id",
+    externalUserId: "central-sub",
+    status: "active",
+    syncedAt: new Date(),
+  };
+  mocks.select.mockReset().mockReturnValue({
+    from: (table: unknown) => ({
+      where: () => ({
+        limit: async () =>
+          table === accountTable
+            ? [{ id: "account-id" }]
+            : table === sessionTable
+              ? [{ id: "native-id" }]
+              : [currentUser],
+      }),
+    }),
+  });
+  const token = Promise.withResolvers<{ accessToken: string }>();
+  mocks.getAccessToken.mockReturnValueOnce(token.promise);
+  const first = rawReadAppCredentials(incoming);
+  const second = rawReadAppCredentials(incoming);
+  await vi.waitFor(() => expect(mocks.select).toHaveBeenCalledTimes(4));
+  expect(mocks.getAccessToken).toHaveBeenCalledOnce();
+  token.resolve({ accessToken: "server-only-access-token" });
+  const records = await Promise.all([first, second]);
+  expect(records.every((record) => record?.id === "native-id")).toBe(true);
+  expect(mocks.getAccessToken).toHaveBeenCalledOnce();
+  expect(mocks.verify).toHaveBeenCalledTimes(2);
+});
+
 it("identifies a failed provider-token operation without logging credentials", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.getAccessToken.mockRejectedValueOnce(

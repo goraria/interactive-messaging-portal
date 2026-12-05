@@ -14,13 +14,13 @@ import {
   oauthReadScope,
   oauthWriteScope,
 } from "@/utils/environment";
-import { formatSsoAuthUser, getAppClaim } from "@/utils/formatter";
+import { formatSsoAuthUser, getAppClaim } from "@gorth-com/structure/utils/formatter";
 import {
   classifyAuthError,
   isLocalUserActive,
   isMutationRequest,
 } from "@/utils/server/auth";
-import type { ApiEnv, ApiAuthContext } from "@/utils/interface";
+import type { Binding, AuthContext } from "@/modules/utils/interface";
 import { measureRequest } from "@/utils/server/timing";
 
 interface AuthOptions {
@@ -53,7 +53,7 @@ async function authenticateSession(request: Request, options: AuthOptions) {
     scopes: [],
     sessionId: identity.sid,
     localRole: identity.user.role,
-  } satisfies ApiAuthContext;
+  } satisfies AuthContext;
 }
 
 async function authenticateBearer(
@@ -98,12 +98,12 @@ async function authenticateBearer(
     scopes: (claims.scope ?? "").split(" ").filter(Boolean),
     sessionId: claims.sid ?? null,
     localRole: local?.role ?? null,
-  } satisfies ApiAuthContext;
+  } satisfies AuthContext;
 }
 
 export function requireAuth(
   options: AuthOptions = {},
-): MiddlewareHandler<ApiEnv> {
+): MiddlewareHandler<Binding> {
   return async (context, next) => {
     try {
       const request = context.req.raw;

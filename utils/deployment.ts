@@ -2,20 +2,16 @@
 export function inspectDeploymentConfiguration(values: Record<string, string>) {
   const errors: string[] = []
   const warnings: string[] = []
-  const origin = (name: string, https = true) => {
+  const origin = (name: string) => {
     try {
       const url = new URL(values[name] ?? "")
       if (url.pathname !== "/" || url.username || url.password || url.search || url.hash ||
-          (https ? url.protocol !== "https:" : !["https:", "http:"].includes(url.protocol)) ||
-          (https && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) throw new Error()
+          url.protocol !== "https:" ||
+          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) throw new Error()
     } catch { errors.push(name + ": invalid production origin") }
   }
   origin("NEXT_PUBLIC_APP_URL")
   origin("NEXT_PUBLIC_AUTH_URL")
-  // An audience is a registered identifier; it need not be a reachable upstream.
-  origin("NEXT_OAUTH_AUDIENCE", false)
-  for (const service of ["NOTIFY", "RESOURCE", "DISCOVERY", "PAYMENT", "BILLING", "MEDIA", "INSIGHT"])
-    origin(`NEXT_OAUTH_${service}_AUDIENCE`)
   if (!values.NEXT_OAUTH_CLIENT_ID || values.NEXT_OAUTH_CLIENT_ID.endsWith("-local"))
     errors.push("NEXT_OAUTH_CLIENT_ID: production client required")
   if (!/^[A-Za-z0-9_.-]+$/.test(values.NEXT_OAUTH_COOKIE_PREFIX ?? ""))

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import type { AuthContextValue } from "@/utils/interface";
+import type { AuthContextValue } from "@/modules/utils/interface";
 
 export const AuthContext = createContext<AuthContextValue>({
   account: null,

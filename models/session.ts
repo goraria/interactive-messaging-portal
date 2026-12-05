@@ -16,11 +16,37 @@ import { getDatabase } from "@/database";
 import { accountTable, sessionTable, userTable } from "@/database/auth";
 import { rawIsSsoSessionRevoked } from "@/models/revocation";
 import { rawGetSsoUserInfo } from "@/services/sso-userinfo";
-import { oauthAudience } from "@/utils/environment";
-import type { AppSessionCredentials } from "@/utils/interface";
-import { logAuthFailure } from "@/utils/auth-diagnostics";
+import { appUrl } from "@/utils/environment";
+import type { AppSessionCredentials } from "@/modules/utils/interface";
+import { logAuthFailure } from "@gorth-com/structure/modules/auth/server/diagnostics";
 import { isLocalUserActive, isIdentityStale } from "@/utils/server/auth";
 import { measureRequest } from "@/utils/server/timing";
+
+const pendingProviderTokens = new Map<
+  string,
+  ReturnType<typeof authServer.api.getAccessToken>
+>();
+
+async function readProviderToken(
+  headers: Headers,
+  accountId: string,
+  sessionId: string,
+) {
+  const key = JSON.stringify([accountId, sessionId]);
+  const pending = pendingProviderTokens.get(key);
+  if (pending) return pending;
+
+  const request = authServer.api.getAccessToken({
+    headers,
+    body: { accountId },
+  });
+  pendingProviderTokens.set(key, request);
+  try {
+    return await request;
+  } finally {
+    pendingProviderTokens.delete(key);
+  }
+}
 
 export async function rawReadAppIdentity(incoming: Headers) {
   let stage = "native-session";
@@ -112,10 +138,8 @@ async function readIdentityCredentials(
     if (!account) return null;
     const config = getAuthConfig();
     stage = "provider-token";
-    const token = await authServer.api.getAccessToken({
-      headers: incoming,
-      body: { accountId: account.id },
-    });
+    // Other requests in this session may be refreshing the same provider token.
+    const token = await readProviderToken(incoming, account.id, identity.id);
     const input = requestToResourceInput(new Request(config.origin + "/auth"));
     input.authorizationHeader = "Bearer " + token.accessToken;
     stage = "access-token-verification";
@@ -123,7 +147,7 @@ async function readIdentityCredentials(
       jwksUrl: new URL("/auth/jwks", config.ssoOrigin).href,
       verifyOptions: {
         issuer: config.issuer,
-        audience: new URL(oauthAudience).origin,
+        audience: new URL(appUrl).origin,
         typ: "at+jwt",
         algorithms: ["RS256", "ES256", "EdDSA"],
         requiredClaims: ["iss", "aud", "sub", "iat", "exp"],

@@ -4,7 +4,7 @@ import type { MiddlewareHandler } from "hono";
 import { rawReadAppCredentials } from "@/models/session";
 import { assertSessionOrigin } from "@/lib/auth/config";
 import { classifyAuthError, isMutationRequest } from "@/utils/server/auth";
-import type { AppSessionCredentials } from "@/utils/interface";
+import type { AppSessionCredentials } from "@/modules/utils/interface";
 import { oauthCookiePrefix } from "@/utils/environment";
 
 export interface SessionEnv {

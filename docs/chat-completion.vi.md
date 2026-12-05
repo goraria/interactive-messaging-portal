@@ -88,7 +88,7 @@ Server URL/resource của 7 service vẫn là `NEXT_OAUTH_*_AUDIENCE` trong `.en
 
 | Caller                | Resource/audience                                            | Machine scope               | TTL tối đa |
 | --------------------- | ------------------------------------------------------------ | --------------------------- | ---------- |
-| Chat backend          | `NEXT_OAUTH_AUDIENCE` hiện tại                               | `chat:dispatch`             | 600 giây   |
+| Chat backend          | `NEXT_PUBLIC_APP_URL` hiện tại                               | `chat:dispatch`             | 600 giây   |
 | Chat backend          | Origin Notify                                                | `chat:notification:publish` | 600 giây   |
 | Chat backend          | Origin Discovery                                             | `chat:discovery:write`      | 600 giây   |
 | Chat backend          | Origin Media                                                 | `chat:media:delegate`       | 600 giây   |

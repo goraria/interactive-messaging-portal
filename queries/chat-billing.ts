@@ -1,5 +1,5 @@
 "use client"
-import { caller } from "@/utils/caller"
+import { fetcher } from "@/utils/fetcher"
 export interface ChatPlan {
   id: string
   name: string
@@ -39,36 +39,36 @@ export interface ChatCheckout {
 export async function chatBillingSnapshot(offset = 0) {
   const [catalog, subscriptions, invoices, payments, entitlements] =
     await Promise.all([
-      caller<ChatPlan[]>({
+      fetcher<ChatPlan[]>({
         url: "/external/billing/catalog",
         baseURL: null,
-        params: { application: "chat", limit: 50, offset: 0 },
+        query: { application: "chat", limit: 50, offset: 0 },
       }),
-      caller<ChatSubscription[]>({
+      fetcher<ChatSubscription[]>({
         url: "/external/billing/subscription",
         baseURL: null,
-        params: { limit: 20, offset },
+        query: { limit: 20, offset },
       }),
-      caller<ChatInvoice[]>({
+      fetcher<ChatInvoice[]>({
         url: "/external/billing/invoice",
         baseURL: null,
-        params: { limit: 20, offset },
+        query: { limit: 20, offset },
       }),
-      caller<ChatPayment[]>({
+      fetcher<ChatPayment[]>({
         url: "/external/payment",
         baseURL: null,
-        params: { limit: 20, offset, referenceType: "invoice" },
+        query: { limit: 20, offset, referenceType: "invoice" },
       }),
-      caller<{ featureKey?: string; value: unknown }[]>({
+      fetcher<{ featureKey?: string; value: unknown }[]>({
         url: "/external/billing/entitlement",
         baseURL: null,
-        params: { application: "chat" },
+        query: { application: "chat" },
       }),
     ])
   return { catalog, subscriptions, invoices, payments, entitlements }
 }
 export async function chatSubscribe(priceId: string) {
-  return caller({
+  return fetcher({
     url: "/external/billing/subscription",
     baseURL: null,
     method: "POST",
@@ -76,7 +76,7 @@ export async function chatSubscribe(priceId: string) {
   })
 }
 export async function chatCancelSubscription(id: string, resume: boolean) {
-  return caller({
+  return fetcher({
     url: `/external/billing/subscription/${id}/${resume ? "resume" : "cancel"}`,
     baseURL: null,
     method: "POST",
@@ -84,7 +84,7 @@ export async function chatCancelSubscription(id: string, resume: boolean) {
   })
 }
 export async function chatPayInvoice(id: string, provider: string) {
-  return caller<ChatCheckout>({
+  return fetcher<ChatCheckout>({
     url: `/external/billing/invoice/${id}/payment`,
     baseURL: null,
     method: "POST",
@@ -94,7 +94,7 @@ export async function chatPayInvoice(id: string, provider: string) {
   })
 }
 export async function chatReconcileInvoice(id: string, paymentId: string) {
-  return caller({
+  return fetcher({
     url: `/external/billing/invoice/${id}/reconcile`,
     baseURL: null,
     method: "POST",

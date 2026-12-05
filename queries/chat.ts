@@ -1,12 +1,12 @@
 "use client";
 import { z } from "@gorth-com/structure/cores/zod";
 import {
-  caller,
+  fetcher,
   defineQuery,
   defineMutation,
-  createQueryService,
-  createMutationService,
-} from "@/utils/caller";
+  createQuery,
+  createMutation,
+} from "@/utils/fetcher";
 import {
   conversationDetailsSchema,
   conversationSchema,
@@ -41,7 +41,7 @@ const usersService = defineQuery<User[], ListInput>({
   query: ({ limit }: ListInput) => ({
     url: "/internal/user",
     baseURL: null,
-    params: { limit },
+    query: { limit },
     schema: z.array(userSchema),
     cache: "no-store",
   }),
@@ -59,7 +59,7 @@ const conversationsService = defineQuery<ConversationDetails[], ListInput>({
   query: ({ limit }: ListInput) => ({
     url: "/internal/conversation",
     baseURL: null,
-    params: { limit },
+    query: { limit },
     schema: z.array(conversationDetailsSchema),
     cache: "no-store",
   }),
@@ -116,11 +116,11 @@ const createConversationService = defineMutation<
   }),
   invalidates: [chatQueryKeys.conversations],
 });
-const useUsers = createQueryService(usersService),
-  useConversations = createQueryService(conversationsService),
-  useConversation = createQueryService(conversationService),
-  useCurrentUser = createQueryService(currentUserService),
-  useCreateConversation = createMutationService(createConversationService);
+const useUsers = createQuery(usersService),
+  useConversations = createQuery(conversationsService),
+  useConversation = createQuery(conversationService),
+  useCurrentUser = createQuery(currentUserService),
+  useCreateConversation = createMutation(createConversationService);
 export function useUsersQuery(enabled = true, limit = 50) {
   return useUsers({ enabled, limit });
 }
@@ -137,7 +137,7 @@ export function useCreateConversationMutation() {
   return useCreateConversation();
 }
 export async function createConversation(input: CreateConversationInput) {
-  return caller({
+  return fetcher({
     url: "/internal/conversation",
     baseURL: null,
     method: "POST",

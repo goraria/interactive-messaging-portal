@@ -59,6 +59,15 @@ it("does not acknowledge a domain delivery that was deferred for retry", async (
     "Background delivery deferred",
   );
 });
+it("continues draining ready deliveries after a failed batch", async () => {
+  state.run
+    .mockResolvedValueOnce({ claimed: 12, delivered: 0, failed: 12 })
+    .mockResolvedValueOnce({ claimed: 1, delivered: 1, failed: 0 });
+  await expect(rawProcessBackgroundJob({ kind: "drain" })).rejects.toThrow(
+    "Background delivery deferred",
+  );
+  expect(state.run).toHaveBeenCalledTimes(3);
+});
 it("uses the durable local worker under next dev without sending to Vercel", async () => {
   await rawEnqueueBackgroundJob();
   expect(state.local).toHaveBeenCalledOnce();
