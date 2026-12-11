@@ -14,7 +14,7 @@ import {
   appUrl,
   authUrl,
 } from "@/utils/environment";
-import { normalizeUrl } from "@gorth-com/structure/utils/formatter";
+import { withoutTrailingSlash } from "@gorth-com/structure/cores/ufo";
 import { rawGetSsoUserInfo } from "@/services/sso-userinfo";
 export { rawGetSsoUserInfo } from "@/services/sso-userinfo";
 
@@ -48,7 +48,7 @@ export interface SsoAccessTokenClaims {
 function getExpectedIssuer() {
   const baseUrl = authUrl;
   if (!baseUrl) throw new Error("missing_auth_url");
-  return normalizeUrl(new URL("/auth", baseUrl).toString());
+  return withoutTrailingSlash(new URL("/auth", baseUrl).href);
 }
 
 function getExpectedAudience() {

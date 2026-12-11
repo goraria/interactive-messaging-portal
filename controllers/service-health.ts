@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import { serviceHealthPath } from "@/utils/service-health";
 import { platformServiceKey, resolvePlatformResource } from "@/services/platform-service";
 import { authUrl } from "@/utils/environment";
-import { caller } from "@/utils/caller";
+import { requester } from "@gorth-com/structure/utils/requester";
 
 export async function actCheckServiceHealth(context: Context) {
   const endpoint = context.req.param("endpoint");
@@ -30,7 +30,7 @@ export async function actCheckServiceHealth(context: Context) {
   }
 
   try {
-    const { status, data } = await caller({
+    const { status, data } = await requester({
       url: new URL(path, upstream ?? authUrl),
       method: "GET",
       timeout: upstream ? 5_000 : 12_000,

@@ -1,4 +1,5 @@
-import { callResponse, toWebResponse } from "@gorth-com/structure/modules/http";
+import { transport } from "@gorth-com/structure/utils/transport";
+import { toWebResponse } from "@gorth-com/structure/utils/response";
 import { forwardRouteRequest } from "@gorth-com/principle/modules/http/route-forwarding";
 
 export async function rawForwardRouteRequest(options: {
@@ -9,7 +10,7 @@ export async function rawForwardRouteRequest(options: {
 }) {
   const response = await forwardRouteRequest(options, {
     noStore: true,
-    transport: (url, init) => callResponse({ ...init, url: String(url) }),
+    transport: (url, init) => transport({ ...init, url: String(url) }),
   });
   return toWebResponse(response);
 }

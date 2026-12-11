@@ -1,5 +1,5 @@
 import "server-only";
-import { callResponse } from "@gorth-com/structure/modules/http";
+import { transport } from "@gorth-com/structure/utils/transport";
 import type { IdentityCacheInput } from "@gorth-com/structure/modules/auth/server";
 import { createSsoUserInfoCache } from "@gorth-com/structure/modules/auth/server/sso-userinfo";
 import { authUrl } from "@/utils/environment";
@@ -9,7 +9,7 @@ import type { SsoAccessTokenClaims } from "@/services/sso";
 const profiles = createSsoUserInfoCache<SsoAccessTokenClaims>({
   authUrl,
   async loadProfile(url, accessToken) {
-    const response = await callResponse({
+    const response = await transport({
       url,
       method: "GET",
       headers: { Authorization: "Bearer " + accessToken, Accept: "application/json" },

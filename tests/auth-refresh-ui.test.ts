@@ -25,13 +25,6 @@ vi.mock("@gorth-com/primitive/cores/tanstack/query", () => ({
   useMutation: vi.fn(),
   useQueryClient: vi.fn(),
 }));
-vi.mock("@/utils/client/formatter", () => ({
-  resolveInternalPath: (path: string) => path,
-  formatAuthUser: (user: typeof fixture.user) => ({
-    ...user,
-    id: user.externalUserId,
-  }),
-}));
 import { useAuthAccount } from "@/queries/auth";
 function Identity() {
   const auth = useAuthAccount();

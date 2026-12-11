@@ -59,31 +59,6 @@ export function readRouteId(value: string | string[] | undefined) {
   return id ? decodeURIComponent(id) : "";
 }
 
-export function formatConversationDate(value: string | Date) {
-  const date = new Date(value);
-  const today = new Date();
-
-  if (date.toDateString() === today.toDateString()) {
-    return new Intl.DateTimeFormat(undefined, {
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-  }).format(date);
-}
-
-export function formatMessageTime(value: string | Date) {
-  return new Intl.DateTimeFormat("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  }).format(new Date(value));
-}
-
 export function getAccountDisplayName(user: AuthUser) {
   return user.name || user.email;
 }
@@ -133,14 +108,6 @@ export function isAbsoluteUrl(url: string) {
 
 export function isInternalRoute(url: string) {
   return url.startsWith("/auth/") || url.startsWith("/demo/");
-}
-
-export function unwrapResponseData<T>(payload: unknown, unwrap: boolean) {
-  if (!unwrap) return payload as T;
-  if (payload && typeof payload === "object" && "data" in payload) {
-    return (payload as { data: T }).data;
-  }
-  return payload as T;
 }
 
 export function getEndpointRequest(
@@ -289,14 +256,6 @@ export function getSafeHeaders(
   );
 }
 
-export function isTimestampRecent(
-  value: number | undefined,
-  maxAgeMs: number,
-  now = Date.now(),
-) {
-  return Boolean(value && now - value < maxAgeMs);
-}
-
 export function parseBoolean(value: string | undefined, fallback: boolean) {
   return value === undefined ? fallback : value === "true";
 }
@@ -345,20 +304,4 @@ export function normalizeRequestRecord(
 
     return result;
   }, {});
-}
-
-export function formatAuthUser(user: {
-  externalUserId: string;
-  name: string;
-  email: string;
-  username?: string | null;
-  image?: string | null;
-}): AuthUser {
-  return {
-    id: user.externalUserId,
-    name: user.name,
-    email: user.email,
-    username: user.username ?? null,
-    image: user.image ?? null,
-  };
 }

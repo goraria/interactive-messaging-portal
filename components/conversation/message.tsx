@@ -29,7 +29,8 @@ import {
   MessageFooter,
   MessageHeader,
 } from "@gorth-com/primitive/default/message";
-import { formatMessageTime, getInitials } from "@/utils/client/formatter";
+import { format } from "@gorth-com/primitive/cores/date-fns";
+import { getInitials } from "@/utils/client/formatter";
 import { useNetworkErrorToast } from "@/hooks/use-network-error-toast";
 
 interface MessageProps {
@@ -270,7 +271,7 @@ export function Message({
               </>
             ) : null}
             <time dateTime={message.createdAt}>
-              {formatMessageTime(message.createdAt)}
+              {format(message.createdAt, "hh:mm a")}
             </time>
           </MessageFooter>
         ) : null}

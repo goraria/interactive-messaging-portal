@@ -1,6 +1,6 @@
 import "server-only";
 import { HTTPException } from "hono/http-exception";
-import { parseDirectoryOrigin } from "@gorth-com/principle/modules/http/directory-origin";
+import { parseDirectoryOrigin } from "@gorth-com/principle/utils/formatter";
 import { createSsoDirectoryClient } from "@gorth-com/structure/modules/auth/server/sso-directory";
 import { authUrl, oauthClientId, nodeEnv } from "@/utils/environment";
 import { rawGetPlatformServiceByEndpoint, rawListEnabledPlatformServiceIdentifiers } from "@/models/platform-service";

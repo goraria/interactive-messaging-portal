@@ -40,7 +40,7 @@ vi.mock("@/middlewares/auth", () => ({
 }));
 
 vi.mock("@/services/route-forwarding", () => ({ rawForwardRouteRequest: fixture.forward }));
-vi.mock("@/utils/caller", () => ({ caller: fixture.caller }));
+vi.mock("@gorth-com/structure/utils/requester", () => ({ requester: fixture.caller }));
 
 import { actForwardPlatform } from "@/controllers/platform";
 import { actCheckServiceHealth } from "@/controllers/service-health";

@@ -1,7 +1,7 @@
 "use client";
 
 import { createFetcher } from "@gorth-com/primitive/utils/fetcher";
-import { callResponse } from "@gorth-com/primitive/utils/caller";
+import { transport } from "@gorth-com/primitive/utils/transport";
 import type {
   FetcherMutationDefinition,
   FetcherQueryDefinition,
@@ -23,7 +23,7 @@ export const {
   withAuthRetry: (request, _getStatus, enabled) =>
     sessionRetry.withAuthRetry(request, { enabled }),
   client: (options) =>
-    callResponse({
+    transport({
       ...options,
       url: options.baseURL ? options.url : formatApiPath(String(options.url)),
     }),

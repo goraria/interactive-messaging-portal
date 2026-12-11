@@ -7,7 +7,7 @@ import {
   isInsufficientScopeError,
 } from "better-auth/oauth2"
 import { chatGrantSchema } from "@/schemas/chat-platform"
-import { caller } from "@/utils/caller"
+import { requester } from "@gorth-com/structure/utils/requester"
 import * as environment from "@/utils/environment"
 import { createServiceError } from "@/utils/service"
 
@@ -105,7 +105,7 @@ export async function rawChatBackendToken(domain: keyof typeof machineScopes, se
         scope: machineScopes[domain],
         resource,
       })
-      const result = await caller({
+      const result = await requester({
         url: endpoint,
         method: "POST",
         headers: input.headers,
@@ -161,7 +161,7 @@ export async function rawChatPlatformRequest<T>(
       throw createServiceError(403, "delegated_user_token_required")
     token = await rawChatBackendToken(domain, origin)
   }
-  const result = await caller<T>({
+  const result = await requester<T>({
     url: target,
     method,
     body,

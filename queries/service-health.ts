@@ -1,14 +1,14 @@
 "use client";
 
 import { useMutation } from "@gorth-com/primitive/cores/tanstack/query";
-import { callResponse } from "@gorth-com/primitive/utils/caller";
-import { readResponseBody } from "@gorth-com/structure/utils/formatter";
+import { transport } from "@gorth-com/primitive/utils/transport";
+import { readResponseBody } from "@gorth-com/primitive/utils/formatter";
 import { serviceHealthPath, type HealthService } from "@/utils/service-health";
 
 export function useServiceHealth() {
   return useMutation({
     async mutationFn(service: HealthService) {
-      const response = await callResponse({ url: serviceHealthPath(service), timeout: 15_000 });
+      const response = await transport({ url: serviceHealthPath(service), timeout: 15_000 });
       const body = await readResponseBody(response,
         response.headers.get("content-type")?.includes("application/json") ? "json" : "text",
       );

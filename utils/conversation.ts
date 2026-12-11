@@ -1,6 +1,6 @@
 import type { ConversationDetails, User } from "@/schemas/client/chat"
 import type { ChatConversation } from "@/utils/constant"
-import { formatConversationDate } from "@/utils/client/formatter"
+import { format, isToday } from "@gorth-com/primitive/cores/date-fns"
 
 interface MessageHeaderIdentity {
   createdAt: string
@@ -96,7 +96,7 @@ export function toChatConversation(
       ? (peer?.email ?? "")
       : `${conversation.members.length} members`,
     subject: isDirect ? "Direct message" : conversation.type,
-    date: formatConversationDate(activityAt),
+    date: format(activityAt, isToday(activityAt) ? "hh:mm a" : "MMM d"),
     teaser: conversation.lastMessage?.content ?? "No messages yet",
     createdAt: activityAt,
     unread: conversation.unreadCount > 0,

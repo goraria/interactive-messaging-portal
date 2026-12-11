@@ -7,7 +7,7 @@ vi.mock("@/utils/environment", () => ({
   oauthClientSecret: "fixture-only-client-secret",
   isProduction: true,
 }));
-vi.mock("@/utils/caller", () => ({ caller: state.request }));
+vi.mock("@gorth-com/structure/utils/requester", () => ({ requester: state.request }));
 beforeEach(() => {
   vi.resetModules();
   state.request.mockReset();

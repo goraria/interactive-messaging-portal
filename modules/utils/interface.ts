@@ -126,18 +126,6 @@ export interface EndpointQueryReturnValue<TResult, TError> {
   meta?: EndpointQueryMeta;
 }
 
-export interface AuthContextValue {
-  account: AuthUser | null;
-  loading: boolean;
-  signingIn: boolean;
-  error: Error | null;
-  authenticated: boolean;
-  refresh: () => Promise<AuthUser | null>;
-  login: (returnTo?: string) => void;
-  register: (returnTo?: string) => void;
-  logout: (returnTo?: string) => Promise<void>;
-}
-
 export interface DemoApiRequest {
   params?: Record<string, string | number | boolean | null | undefined>;
   body?: unknown;

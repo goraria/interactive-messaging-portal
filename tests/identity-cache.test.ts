@@ -19,8 +19,8 @@ vi.mock("@/utils/environment", () => ({
   oauthWriteScope: "chat:write",
   isProduction: true,
 }));
-vi.mock("@gorth-com/structure/modules/http", () => ({
-  callResponse: async (...args: unknown[]) => {
+vi.mock("@gorth-com/structure/utils/transport", () => ({
+  transport: async (...args: unknown[]) => {
     const response = await fixture.fetcher(...args);
     return Response.json(response.data ?? null, { status: response.status });
   },
