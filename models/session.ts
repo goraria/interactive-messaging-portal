@@ -150,9 +150,10 @@ async function readIdentityCredentials(
         audience: new URL(appUrl).origin,
         typ: "at+jwt",
         algorithms: ["RS256", "ES256", "EdDSA"],
-        requiredClaims: ["iss", "aud", "sub", "iat", "exp"],
+        requiredClaims: ["iss", "aud", "sub", "iat", "exp", "azp"],
       },
     });
+    if (claims.azp !== config.clientId) throw new AuthError("rejected");
     assertTokenContinuity(claims, identity);
     if (fresh || isIdentityStale(identity.user)) {
       stage = "sso-userinfo";
@@ -188,7 +189,8 @@ async function readIdentityCredentials(
       }))
     )
       return null;
-    return { ...identity, credentials: { accessToken: token.accessToken } };
+    const audiences = Array.isArray(claims.aud) ? claims.aud : claims.aud ? [claims.aud] : [];
+    return { ...identity, credentials: { accessToken: token.accessToken, audiences } };
   } catch (error) {
     logAuthFailure(error, stage);
     throw error;

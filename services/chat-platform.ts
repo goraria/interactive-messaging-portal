@@ -218,14 +218,14 @@ export async function rawVerifyChatBackend(request: Request, storage = false) {
         audience,
         typ: "at+jwt",
         algorithms: ["RS256", "ES256", "EdDSA"],
-        requiredClaims: ["iss", "aud", "sub", "client_id", "iat", "exp"],
+        requiredClaims: ["iss", "aud", "sub", "client_id", "iat", "exp", "azp"],
         maxTokenAge: maxAge,
       },
     })
     if (
-      typeof claims.client_id !== "string" ||
-      !claims.client_id ||
-      claims.sub !== claims.client_id ||
+      typeof claims.azp !== "string" ||
+      !claims.azp.trim() ||
+      claims.sub !== claims.azp ||
       claims.sid !== undefined ||
       typeof claims.iat !== "number" ||
       typeof claims.exp !== "number" ||

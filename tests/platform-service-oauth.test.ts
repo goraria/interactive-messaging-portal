@@ -62,3 +62,23 @@ it("uses the notification alias and respects a disabled configured endpoint", as
   await expect(resolvePlatformOrigin("notification")).resolves.toBeUndefined();
   expect(fixtures.directory).not.toHaveBeenCalled();
 });
+
+it("excludes worker-only services and other namespaces from the interactive grant", async () => {
+  const services = Object.fromEntries(["media", "resource", "discovery", "commerce", "insight"].map((key) => {
+    const origin = "https://" + key + ".example.test";
+    return [key, { origin, audience: origin, clientBindings: { "chat-test": key === "resource" ? "other" : "chat" } }];
+  }));
+  fixtures.list.mockResolvedValue(Object.values(services).map(({ origin }) => ({ identifier: origin })));
+  fixtures.directory.mockResolvedValue({ services, environment: "production" });
+  await expect(listOAuthPlatformResources()).resolves.toEqual([
+    "https://media.example.test",
+  ]);
+});
+
+it("keeps sign-in app-only on a platform DB or directory outage", async () => {
+  fixtures.list.mockRejectedValueOnce(new Error("unavailable"));
+  await expect(listOAuthPlatformResources()).resolves.toEqual([]);
+  fixtures.list.mockResolvedValue([{ identifier: "https://media.example.test" }]);
+  fixtures.directory.mockRejectedValue(new Error("unavailable"));
+  await expect(listOAuthPlatformResources()).resolves.toEqual([]);
+});

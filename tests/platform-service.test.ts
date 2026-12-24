@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Binding } from "@/modules/utils/interface";
+import { oauthClientId } from "@/utils/environment";
 
 const fixture = vi.hoisted(() => ({
   create: vi.fn(),
@@ -52,7 +53,7 @@ const health = new Hono().get("/external/:endpoint/health", actCheckServiceHealt
 const proxy = new Hono<SessionEnv>();
 proxy.get("/external/:endpoint/*", async (context, next) => {
   context.set("credentials", {
-    credentials: { accessToken: "fixture-token" },
+    credentials: { accessToken: "fixture-token", audiences: context.req.query("old") ? [] : [identifier] },
   } as SessionEnv["Variables"]["credentials"]);
   await next();
 }, actForwardPlatform);
@@ -94,6 +95,20 @@ it("restricts reordering to admins and rejects stale or malformed orders", async
   expect((await adminRequest(order, "/order", "PATCH")).status).toBe(409);
   expect((await adminRequest(order, "/order", "PATCH", "master")).status).toBe(200);
   expect(fixture.reorder).toHaveBeenCalledTimes(2);
+});
+
+it("requests new authorization only for an eligible audience missing from the grant", async () => {
+  fixture.find.mockResolvedValue({ resourceIdentifier: identifier, enabled: true, deletedAt: null });
+  const request = () => proxy.request("/external/alerts/count?old=1");
+  expect(await (await request()).json()).toEqual({ error: "service_access_unavailable" });
+  fixture.directory.mockResolvedValue({
+    environment: "production",
+    services: { notify: { origin: identifier, audience: identifier, clientBindings: { [oauthClientId]: "chat" } } },
+  });
+  const response = await request();
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual({ error: "reauthorization_required" });
+  expect(fixture.forward).not.toHaveBeenCalled();
 });
 
 it("forwards a custom endpoint over the existing service path and stops serving disabled aliases", async () => {

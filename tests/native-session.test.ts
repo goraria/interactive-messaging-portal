@@ -89,6 +89,7 @@ beforeEach(() => {
     accessToken: "server-only-access-token",
   });
   mocks.verify.mockResolvedValue({
+    azp: "chat",
     sub: "central-sub",
     sid: "central-sid",
   });
@@ -204,6 +205,7 @@ it("reads native sessions directly and keeps routine reads offline within freshn
 });
 it("cannot substitute another subject or SID from the refreshed provider account", async () => {
   mocks.verify.mockResolvedValue({
+    azp: "chat",
     sub: "another-user",
     sid: "central-sid",
   });
@@ -224,6 +226,7 @@ it("cannot substitute another subject or SID from the refreshed provider account
     )
     .mockReturnValueOnce(rows([{ id: "account-id" }]));
   mocks.verify.mockResolvedValue({
+    azp: "chat",
     sub: "central-sub",
     sid: "other-sid",
   });
@@ -268,6 +271,7 @@ it("verifies a real signed access token and JWKS before a stale identity check",
   const kid = "native-credentials-jwks";
   const jwk = { ...(await exportJWK(pair.publicKey)), kid, alg: "EdDSA" };
   const token = await new SignJWT({
+    azp: "chat",
     sid: "central-sid",
     scope: "chat:read chat:write",
   })
@@ -353,3 +357,9 @@ it("identifies a failed provider-token operation without logging credentials", a
   );
   expect(mocks.userinfo).not.toHaveBeenCalled();
 });
+
+it("rejects a valid user grant issued to another OAuth client", async () => {
+  mocks.verify.mockResolvedValueOnce({ azp: "other", sub: "central-sub", sid: "central-sid" })
+  await expect(rawReadAppCredentials(incoming)).rejects.toThrow()
+  expect(mocks.userinfo).not.toHaveBeenCalled()
+})

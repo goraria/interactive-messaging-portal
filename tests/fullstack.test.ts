@@ -179,6 +179,7 @@ beforeEach(() => {
     expiresAt: Date.now() + 600000,
     credentials: {
       accessToken: "private-access",
+      audiences: ["resource", "discovery", "notify", "payment", "billing", "media", "insight"].map((key) => `https://${key}.example.test`),
       refreshToken: "private-refresh",
       accessExpiresAt: Date.now() + 300000,
     },
